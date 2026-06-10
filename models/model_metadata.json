@@ -1,0 +1,32 @@
+{
+  "model_name": "Random Forest",
+  "features": [
+    "alpha",
+    "beta",
+    "theta",
+    "delta",
+    "gamma",
+    "variance",
+    "signal_quality",
+    "alpha_beta_ratio",
+    "theta_beta_ratio",
+    "high_freq_power",
+    "low_freq_power"
+  ],
+  "engineered_features": [
+    "alpha_beta_ratio",
+    "theta_beta_ratio",
+    "high_freq_power",
+    "low_freq_power"
+  ],
+  "cv_accuracy": 0.816,
+  "cv_std": 0.0212,
+  "train_test_gap": 0.0878,
+  "train_samples": 1788,
+  "test_samples": 447,
+  "classes": [
+    "Focused",
+    "Relaxed"
+  ],
+  "trained_at": "2026-06-09T18:08:28.894639"
+}
