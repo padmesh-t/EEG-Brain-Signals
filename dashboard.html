@@ -1,885 +1,1052 @@
 ﻿<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>NeuroSense — EEG Emotion Dashboard</title>
-<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
-<style>
-  :root {
-    --bg:        #050810;
-    --panel:     #0b0f1e;
-    --border:    #1a2240;
-    --accent:    #00f0c8;
-    --accent2:   #6c63ff;
-    --accent3:   #ff6b9d;
-    --text:      #e8eaf6;
-    --muted:     #4a5480;
-    --alpha:     #00f0c8;
-    --beta:      #6c63ff;
-    --theta:     #ff9f43;
-    --delta:     #ff6b9d;
-    --gamma:     #e040fb;
-    --good:      #00e676;
-    --warn:      #ff9f43;
-    --bad:       #ff5252;
-    --r: 0; --g: 240; --b: 200;
-  }
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NeuroSense Live EEG Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #061221;
+      --surface: rgba(10, 22, 42, 0.92);
+      --surface-strong: rgba(7, 15, 29, 0.98);
+      --panel: #0d1f3a;
+      --panel-light: rgba(13, 31, 58, 0.82);
+      --border: rgba(116, 183, 255, 0.16);
+      --text: #e9f4ff;
+      --muted: #8ea6c3;
+      --accent: #56d8ff;
+      --accent-strong: #4ab6ff;
+      --accent-soft: #2b8bf2;
+      --good: #48d8a4;
+      --warn: #f7b64c;
+      --bad: #ff6b7f;
+      --alpha: #56d8ff;
+      --beta: #7d8bff;
+      --theta: #5be9cd;
+      --delta: #8db6ed;
+      --gamma: #c59bff;
+    }
 
-  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    * {
+      box-sizing: border-box;
+    }
 
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: 'Syne', sans-serif;
-    min-height: 100vh;
-    overflow-x: hidden;
-  }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Inter', sans-serif;
+      color: var(--text);
+      background: radial-gradient(circle at top left, rgba(86, 216, 255, 0.08), transparent 30%),
+        radial-gradient(circle at bottom right, rgba(125, 139, 255, 0.06), transparent 28%),
+        linear-gradient(180deg, #08111f 0%, #04090f 100%);
+    }
 
-  /* ── Animated bg grid ─────────────────────────────── */
-  body::before {
-    content: '';
-    position: fixed; inset: 0;
-    background-image:
-      linear-gradient(rgba(0,240,200,.03) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(0,240,200,.03) 1px, transparent 1px);
-    background-size: 40px 40px;
-    pointer-events: none;
-    z-index: 0;
-  }
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px),
+        linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px);
+      background-size: 42px 42px;
+      opacity: 0.14;
+      pointer-events: none;
+    }
 
-  /* glow blobs */
-  .blob {
-    position: fixed; border-radius: 50%;
-    filter: blur(80px); pointer-events: none; z-index: 0;
-    animation: blobdrift 12s ease-in-out infinite alternate;
-  }
-  .blob-1 { width:400px; height:400px; background:rgba(0,240,200,.06); top:-100px; left:-100px; }
-  .blob-2 { width:500px; height:500px; background:rgba(108,99,255,.06); bottom:-150px; right:-100px; animation-delay:-6s; }
-  @keyframes blobdrift { from{transform:translate(0,0)} to{transform:translate(40px,30px)} }
+    .page {
+      position: relative;
+      z-index: 1;
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 28px 24px 40px;
+    }
 
-  /* ── Layout ───────────────────────────────────────── */
-  .wrap { position:relative; z-index:1; max-width:1300px; margin:0 auto; padding:0 24px 40px; }
+    .page-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 18px;
+      margin-bottom: 24px;
+    }
 
-  /* ── Header ───────────────────────────────────────── */
-  header {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 28px 0 24px;
-    border-bottom: 1px solid var(--border);
-    margin-bottom: 32px;
-  }
-  .logo { display:flex; align-items:center; gap:14px; }
-  .logo-icon {
-    width:44px; height:44px; border-radius:12px;
-    background: linear-gradient(135deg, var(--accent), var(--accent2));
-    display:grid; place-items:center;
-    box-shadow: 0 0 24px rgba(0,240,200,.3);
-  }
-  .logo-icon svg { width:24px; height:24px; }
-  .logo-text { font-size:22px; font-weight:800; letter-spacing:-0.5px; }
-  .logo-text span { color: var(--accent); }
-  .logo-sub { font-family:'JetBrains Mono', monospace; font-size:11px; color:var(--muted); margin-top:2px; }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
 
-  .header-right { display:flex; align-items:center; gap:20px; }
+    .brand-icon {
+      width: 52px;
+      height: 52px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, rgba(86,216,255,.9), rgba(74,182,255,.72));
+      display: grid;
+      place-items: center;
+      box-shadow: 0 20px 60px rgba(86,216,255,.12);
+    }
 
-  .status-pill {
-    display:flex; align-items:center; gap:8px;
-    background: var(--panel); border:1px solid var(--border);
-    border-radius:100px; padding:8px 16px;
-    font-family:'JetBrains Mono',monospace; font-size:12px;
-  }
-  .dot {
-    width:8px; height:8px; border-radius:50%;
-    background: var(--bad);
-    transition: background .4s;
-  }
-  .dot.connected { background:var(--good); box-shadow:0 0 8px var(--good); animation:pulse 2s infinite; }
-  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.5} }
+    .brand-icon span {
+      font-size: 24px;
+      color: #fff;
+      font-weight: 700;
+    }
 
-  .time-badge {
-    font-family:'JetBrains Mono',monospace; font-size:12px;
-    color:var(--muted);
-  }
+    .brand-title {
+      display: grid;
+      gap: 6px;
+    }
 
-  /* ── Grid ─────────────────────────────────────────── */
-  .grid {
-    display: grid;
-    grid-template-columns: 1fr 340px;
-    grid-template-rows: auto auto auto;
-    gap: 20px;
-  }
+    .brand-title h1 {
+      margin: 0;
+      font-size: clamp(24px, 2vw, 34px);
+      letter-spacing: -0.04em;
+    }
 
-  /* ── Card base ────────────────────────────────────── */
-  .card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 20px;
-    padding: 24px;
-    position: relative;
-    overflow: hidden;
-    transition: border-color .3s;
-  }
-  .card:hover { border-color: rgba(0,240,200,.25); }
-  .card::before {
-    content:''; position:absolute; inset:0;
-    background: radial-gradient(ellipse at top left, rgba(0,240,200,.04) 0%, transparent 60%);
-    pointer-events:none;
-  }
+    .brand-subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+      max-width: 560px;
+      line-height: 1.6;
+    }
 
-  .card-label {
-    font-family:'JetBrains Mono',monospace;
-    font-size:10px; letter-spacing:2px; text-transform:uppercase;
-    color:var(--muted); margin-bottom:16px;
-    display:flex; align-items:center; gap:8px;
-  }
-  .card-label::after {
-    content:''; flex:1; height:1px; background:var(--border);
-  }
+    .status-summary {
+      display: grid;
+      gap: 12px;
+      align-items: start;
+    }
 
-  /* ── Waveform ─────────────────────────────────────── */
-  .waveform-card { grid-column: 1; grid-row: 1; }
-  #waveform-canvas {
-    width:100%; height:160px; display:block;
-    border-radius:12px;
-    background: rgba(0,0,0,.3);
-  }
-  .wave-stats {
-    display:flex; gap:20px; margin-top:14px;
-  }
-  .wave-stat {
-    font-family:'JetBrains Mono',monospace; font-size:11px;
-    color:var(--muted);
-  }
-  .wave-stat span { color:var(--text); font-weight:500; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      border-radius: 999px;
+      padding: 10px 16px;
+      font-size: 12px;
+      color: var(--text);
+      background: rgba(255,255,255,.05);
+      border: 1px solid rgba(255,255,255,.08);
+      backdrop-filter: blur(10px);
+    }
 
-  /* ── Signal quality ───────────────────────────────── */
-  .quality-bar-wrap {
-    display:flex; align-items:center; gap:12px; margin-top:10px;
-  }
-  .quality-label { font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--muted); width:60px; }
-  .quality-track {
-    flex:1; height:6px; background:rgba(255,255,255,.06); border-radius:100px; overflow:hidden;
-  }
-  .quality-fill {
-    height:100%; border-radius:100px;
-    transition: width .6s ease, background .6s;
-  }
-  .quality-val { font-family:'JetBrains Mono',monospace; font-size:11px; width:40px; text-align:right; }
+    .pill strong {
+      color: var(--accent);
+      font-weight: 600;
+    }
 
-  /* ── Band powers ──────────────────────────────────── */
-  .bands-card { grid-column: 1; grid-row: 2; }
-  .bands-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 22px;
+    }
 
-  .band-item {
-    background: rgba(0,0,0,.25);
-    border: 1px solid var(--border);
-    border-radius:16px; padding:18px;
-    text-align:center;
-    position:relative; overflow:hidden;
-    transition: transform .2s, box-shadow .2s;
-  }
-  .band-item:hover { transform:translateY(-2px); }
-  .band-item::after {
-    content:''; position:absolute; bottom:0; left:0; right:0;
-    height:3px; border-radius:0 0 16px 16px;
-    transition: height .4s ease;
-  }
-  .band-alpha::after { background:var(--alpha); box-shadow:0 0 10px var(--alpha); }
-  .band-beta::after  { background:var(--beta);  box-shadow:0 0 10px var(--beta);  }
-  .band-theta::after { background:var(--theta); box-shadow:0 0 10px var(--theta); }
-  .band-delta::after { background:var(--delta); box-shadow:0 0 10px var(--delta); }
-  .band-gamma::after { background:var(--gamma); box-shadow:0 0 10px var(--gamma); }
+    .kpi-card {
+      background: rgba(255,255,255,.04);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 22px;
+      padding: 22px 20px;
+      display: grid;
+      gap: 10px;
+      min-height: 124px;
+      transition: transform .25s ease, border-color .25s ease;
+    }
 
-  .band-name {
-    font-family:'JetBrains Mono',monospace;
-    font-size:10px; letter-spacing:2px; text-transform:uppercase;
-    color:var(--muted); margin-bottom:8px;
-  }
-  .band-value {
-    font-size:38px; font-weight:800; line-height:1;
-    margin-bottom:4px;
-  }
-  .band-alpha .band-value { color:var(--alpha); text-shadow:0 0 20px rgba(0,240,200,.5); }
-  .band-beta  .band-value { color:var(--beta);  text-shadow:0 0 20px rgba(108,99,255,.5); }
-  .band-theta .band-value { color:var(--theta); text-shadow:0 0 20px rgba(255,159,67,.5); }
-  .band-delta .band-value { color:var(--delta); text-shadow:0 0 20px rgba(255,107,157,.5); }
-  .band-gamma .band-value { color:var(--gamma); text-shadow:0 0 20px rgba(224,64,251,.5); }
-  .band-unit { font-size:14px; font-weight:400; opacity:.6; }
+    .kpi-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(86,216,255,.3);
+    }
 
-  .band-bar-track {
-    margin-top:12px; height:4px;
-    background:rgba(255,255,255,.06); border-radius:100px; overflow:hidden;
-  }
-  .band-bar-fill { height:100%; border-radius:100px; transition:width .8s cubic-bezier(.34,1.56,.64,1); }
-  .band-alpha .band-bar-fill { background:var(--alpha); }
-  .band-beta  .band-bar-fill { background:var(--beta);  }
-  .band-theta .band-bar-fill { background:var(--theta); }
-  .band-delta .band-bar-fill { background:var(--delta); }
-  .band-gamma .band-bar-fill { background:var(--gamma); }
+    .kpi-label {
+      text-transform: uppercase;
+      letter-spacing: 1.8px;
+      color: var(--muted);
+      font-size: 11px;
+    }
 
-  .band-desc { font-size:11px; color:var(--muted); margin-top:8px; }
+    .kpi-value {
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
 
-  /* ── Raw data table ───────────────────────────────── */
-  .rawdata-card { grid-column: 1; grid-row: 3; }
-  .raw-scroll {
-    max-height:160px; overflow-y:auto;
-    font-family:'JetBrains Mono',monospace; font-size:11px;
-    scrollbar-width:thin; scrollbar-color:var(--border) transparent;
-  }
-  .raw-row {
-    display:grid; grid-template-columns:140px 80px 60px 60px 60px 1fr;
-    gap:12px; padding:7px 0;
-    border-bottom:1px solid rgba(255,255,255,.04);
-    color:var(--muted);
-    animation: rowfade .4s ease;
-  }
-  @keyframes rowfade { from{opacity:0;transform:translateX(-6px)} to{opacity:1;transform:none} }
-  .raw-row .ts { color:var(--accent); }
-  .raw-row .lbl {
-    padding:2px 8px; border-radius:100px; font-size:10px;
-    font-weight:600; text-align:center; letter-spacing:.5px;
-  }
-  .lbl-Relaxed  { background:rgba(0,240,200,.12); color:var(--accent); }
-  .lbl-Focused  { background:rgba(108,99,255,.12); color:var(--beta); }
-  .lbl-Positive { background:rgba(0,230,118,.12);  color:var(--good); }
-  .lbl-Negative { background:rgba(255,82,82,.12);  color:var(--bad); }
-  .lbl-unknown  { background:rgba(255,255,255,.06); color:var(--muted); }
-  .raw-header {
-    display:grid; grid-template-columns:140px 80px 60px 60px 60px 1fr;
-    gap:12px; padding:0 0 8px;
-    border-bottom:1px solid var(--border);
-    font-size:9px; letter-spacing:1.5px; text-transform:uppercase; color:var(--muted);
-    margin-bottom:4px;
-  }
+    .kpi-note {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
 
-  /* ── Right column ─────────────────────────────────── */
-  .right-col { grid-column:2; grid-row:1/4; display:flex; flex-direction:column; gap:20px; }
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
 
-  /* ── Emotion output ───────────────────────────────── */
-  .emotion-card { flex:0 0 auto; }
-  .emotion-display {
-    text-align:center; padding:10px 0 20px;
-  }
-  .emotion-icon-wrap {
-    width:100px; height:100px; border-radius:50%; margin:0 auto 16px;
-    display:grid; place-items:center;
-    background: conic-gradient(var(--accent), var(--accent2), var(--accent3), var(--accent));
-    padding:3px;
-    animation: spin 8s linear infinite;
-    position:relative;
-  }
-  @keyframes spin { to{transform:rotate(360deg)} }
-  .emotion-icon-inner {
-    width:100%; height:100%; border-radius:50%;
-    background:var(--panel);
-    display:grid; place-items:center;
-    animation: spin 8s linear infinite reverse;
-  }
-  .emotion-emoji { font-size:40px; line-height:1; }
+    .left-stack {
+      display: grid;
+      gap: 20px;
+    }
 
-  .emotion-name {
-    font-size:32px; font-weight:800; letter-spacing:-1px;
-    margin-bottom:4px;
-    background: linear-gradient(135deg, var(--accent), var(--accent2));
-    -webkit-background-clip:text; -webkit-text-fill-color:transparent;
-    transition: all .5s;
-  }
-  .emotion-state { font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--muted); }
+    .left-bottom-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
 
-  /* confidence ring */
-  .conf-wrap { margin-top:20px; position:relative; }
-  .conf-label { font-family:'JetBrains Mono',monospace; font-size:10px; letter-spacing:2px; text-transform:uppercase; color:var(--muted); margin-bottom:10px; }
-  .conf-ring-wrap { display:flex; align-items:center; gap:16px; }
-  .conf-ring {
-    position:relative; width:80px; height:80px; flex-shrink:0;
-  }
-  .conf-ring svg { transform:rotate(-90deg); }
-  .conf-ring-bg { fill:none; stroke:rgba(255,255,255,.06); stroke-width:6; }
-  .conf-ring-fill { fill:none; stroke:var(--accent); stroke-width:6; stroke-linecap:round; transition:stroke-dashoffset 1s cubic-bezier(.34,1.56,.64,1); }
-  .conf-pct {
-    position:absolute; inset:0; display:grid; place-items:center;
-    font-size:18px; font-weight:800;
-    font-family:'JetBrains Mono',monospace;
-  }
-  .conf-text { font-size:12px; color:var(--muted); line-height:1.5; }
-  .conf-tier { font-weight:700; color:var(--accent); font-size:13px; }
+    .right-stack {
+      display: grid;
+      gap: 20px;
+    }
 
-  /* ── Emotion history ──────────────────────────────── */
-  .history-card { flex:1; min-height:0; }
-  .history-list { display:flex; flex-direction:column; gap:8px; }
-  .hist-item {
-    display:flex; align-items:center; gap:10px;
-    padding:10px 12px; border-radius:12px;
-    background:rgba(0,0,0,.2); border:1px solid var(--border);
-    animation: rowfade .4s ease;
-    transition: opacity .3s;
-  }
-  .hist-item.old { opacity:.45; }
-  .hist-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
-  .hist-emo { font-size:13px; font-weight:700; flex:1; }
-  .hist-conf { font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--muted); }
-  .hist-time { font-family:'JetBrains Mono',monospace; font-size:10px; color:var(--muted); }
+    .card {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      padding: 26px;
+      overflow: hidden;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.02);
+    }
 
-  /* ── Signal quality card ──────────────────────────── */
-  .sigqual-card { flex:0 0 auto; }
-  .sigqual-row { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
-  .sigqual-name { font-size:13px; font-weight:600; }
-  .sigqual-val { font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--muted); }
-  .sigqual-badge {
-    display:inline-block; padding:4px 12px; border-radius:100px;
-    font-size:11px; font-weight:700; letter-spacing:.5px;
-    transition: all .4s;
-  }
-  .badge-good { background:rgba(0,230,118,.12); color:var(--good); border:1px solid rgba(0,230,118,.2); }
-  .badge-warn { background:rgba(255,159,67,.12); color:var(--warn); border:1px solid rgba(255,159,67,.2); }
-  .badge-bad  { background:rgba(255,82,82,.12);  color:var(--bad);  border:1px solid rgba(255,82,82,.2);  }
+    .card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(255,255,255,.02), transparent 28%);
+    }
 
-  /* ── Calibration panel ──────────────────────────────── */
-  .calib-card { flex:0 0 auto; }
-  .calib-status { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
-  .calib-dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
-  .calib-dot.idle { background:var(--muted); }
-  .calib-dot.active { background:var(--accent); animation:pulse 1.5s infinite; }
-  .calib-dot.done { background:var(--good); }
-  .calib-label { font-size:13px; font-weight:600; }
-  .calib-samples { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  .calib-row { display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:8px; background:rgba(0,0,0,.2); }
-  .calib-row-dot { width:6px; height:6px; border-radius:50%; flex-shrink:0; }
-  .calib-row-name { font-size:11px; color:var(--muted); flex:1; }
-  .calib-row-count { font-family:'JetBrains Mono',monospace; font-size:12px; font-weight:600; }
-  .calib-btn {
-    margin-top:12px; width:100%; padding:10px;
-    background:linear-gradient(135deg, var(--accent), var(--accent2));
-    border:none; border-radius:10px;
-    color:#fff; font-family:'Syne',sans-serif; font-size:12px; font-weight:700;
-    cursor:pointer; letter-spacing:1px; text-transform:uppercase;
-    transition: opacity .2s;
-  }
-  .calib-btn:hover { opacity:.85; }
-  .calib-btn:disabled { opacity:.4; cursor:not-allowed; }
+    .section-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      margin-bottom: 20px;
+    }
 
-  /* ── No data / offline overlay ────────────────────── */
-  .offline-msg {
-    text-align:center; padding:40px 20px;
-    font-family:'JetBrains Mono',monospace;
-    font-size:12px; color:var(--muted);
-  }
-  .offline-msg .big { font-size:32px; margin-bottom:8px; }
+    .section-title h2 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
 
-  /* ── Footer ───────────────────────────────────────── */
-  footer {
-    border-top:1px solid var(--border);
-    padding:16px 0 0;
-    display:flex; justify-content:space-between; align-items:center;
-    font-family:'JetBrains Mono',monospace; font-size:10px; color:var(--muted);
-    margin-top:8px;
-  }
-  .footer-dots { display:flex; gap:6px; }
-  .footer-dot { width:6px; height:6px; border-radius:50%; background:var(--border); }
-  .footer-dot.active { background:var(--accent); animation:pulse 1.5s infinite; }
+    .section-title p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+      max-width: 500px;
+    }
 
-  /* ── Responsive ───────────────────────────────────── */
-  @media(max-width:900px) {
-    .grid { grid-template-columns:1fr; }
-    .right-col { grid-column:1; grid-row:auto; }
-  }
-</style>
+    .waveview {
+      border-radius: 22px;
+      background: radial-gradient(circle at center, rgba(86,216,255,.03), transparent 45%),
+        linear-gradient(180deg, rgba(255,255,255,.02), transparent 120%);
+      overflow: hidden;
+      position: relative;
+      height: 340px;
+      display: grid;
+      place-items: center;
+    }
+
+    #waveform-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      border-radius: 22px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .wave-meta {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 20px;
+    }
+
+    .stat-pill {
+      background: rgba(255,255,255,.05);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 18px;
+      padding: 16px 18px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .stat-pill strong {
+      font-size: 16px;
+      display: block;
+      color: var(--text);
+    }
+
+    .stat-pill span {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .wave-tooltip {
+      position: absolute;
+      top: 18px;
+      left: 18px;
+      width: 220px;
+      padding: 14px 16px;
+      background: rgba(5, 20, 40, 0.96);
+      border: 1px solid rgba(86,216,255,.18);
+      border-radius: 18px;
+      box-shadow: 0 20px 45px rgba(0,0,0,.35);
+      opacity: 0;
+      transform: translateY(-6px);
+      transition: opacity .18s ease, transform .18s ease;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .wave-tooltip.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .wave-tooltip .tooltip-label {
+      font-size: 10px;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .wave-tooltip .tooltip-value {
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .wave-tooltip .tooltip-copy {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .right-stack {
+      display: grid;
+      gap: 20px;
+    }
+
+    .band-grid {
+      display: grid;
+      gap: 14px;
+    }
+
+    .band-line {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      position: relative;
+      cursor: pointer;
+      transition: opacity .25s ease;
+    }
+
+    .band-line:hover {
+      opacity: 0.8;
+    }
+
+    .band-tooltip {
+      position: absolute;
+      bottom: 100%;
+      left: 0;
+      width: 200px;
+      padding: 12px 14px;
+      background: rgba(5, 20, 40, 0.96);
+      border: 1px solid rgba(86,216,255,.18);
+      border-radius: 14px;
+      box-shadow: 0 20px 45px rgba(0,0,0,.35);
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity .18s ease, transform .18s ease;
+      pointer-events: none;
+      z-index: 2;
+      margin-bottom: 8px;
+    }
+
+    .band-tooltip.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .band-tooltip .tooltip-label {
+      font-size: 10px;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .band-tooltip .tooltip-value {
+      font-size: 12px;
+      color: var(--text);
+      line-height: 1.4;
+    }
+
+    .band-badge {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      background: var(--alpha);
+    }
+
+    .band-title {
+      min-width: 88px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .band-bar {
+      position: relative;
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.05);
+      overflow: hidden;
+    }
+
+    .band-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width .6s ease;
+    }
+
+    .band-info {
+      display: flex;
+      justify-content: space-between;
+      gap: 14px;
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .emotion-card {
+      display: grid;
+      gap: 18px;
+    }
+
+    .emotion-display {
+      display: grid;
+      justify-items: center;
+      gap: 16px;
+      padding: 20px 0 0;
+    }
+
+    .emotion-avatar {
+      width: 100px;
+      height: 100px;
+      border-radius: 28px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(180deg, rgba(86,216,255,.16), rgba(74,182,255,.05));
+      border: 1px solid rgba(86,216,255,.12);
+    }
+
+    .emotion-avatar span {
+      font-size: 44px;
+    }
+
+    .emotion-name {
+      font-size: 28px;
+      font-weight: 700;
+      margin: 0;
+      letter-spacing: -0.03em;
+    }
+
+    .emotion-detail {
+      font-size: 13px;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.7;
+    }
+
+    .confidence-ring {
+      display: grid;
+      place-items: center;
+      justify-items: center;
+      gap: 10px;
+    }
+
+    .confidence-title {
+      font-size: 12px;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .confidence-value {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .quality-list {
+      display: grid;
+      gap: 12px;
+    }
+
+    .quality-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 16px 18px;
+      border-radius: 18px;
+      background: rgba(255,255,255,.04);
+      border: 1px solid rgba(255,255,255,.08);
+    }
+
+    .quality-label {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .quality-value {
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .history-list {
+      display: grid;
+      gap: 12px;
+      max-height: 280px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .history-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 18px;
+      border-radius: 18px;
+      background: rgba(255,255,255,.03);
+      border: 1px solid rgba(255,255,255,.07);
+      align-items: center;
+    }
+
+    .history-label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 150px;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .history-badge {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--accent);
+      box-shadow: 0 0 16px rgba(86,216,255,.18);
+    }
+
+    .history-meta {
+      color: var(--muted);
+      font-size: 12px;
+      text-align: right;
+      min-width: 90px;
+    }
+
+    footer {
+      margin-top: 32px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    @media (max-width: 1080px) {
+      .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+      .left-bottom-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 760px) {
+      .page {
+        padding: 18px 16px 30px;
+      }
+      .page-header {
+        align-items: stretch;
+      }
+      .brand {
+        width: 100%;
+      }
+      .status-summary {
+        width: 100%;
+      }
+      .kpi-grid {
+        grid-template-columns: 1fr;
+      }
+      .wave-meta {
+        grid-template-columns: 1fr;
+      }
+      .wave-tooltip {
+        width: calc(100% - 36px);
+      }
+    }
+  </style>
 </head>
 <body>
-<div class="blob blob-1"></div>
-<div class="blob blob-2"></div>
-
-<div class="wrap">
-
-  <!-- ── Header ── -->
-  <header>
-    <div class="logo">
-      <div class="logo-icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round">
-          <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
-        </svg>
+  <div class="page">
+    <div class="page-header">
+      <div class="brand">
+        <div class="brand-icon">
+          <span style="font-size: 32px;">🧠</span>
+        </div>
+        <div class="brand-title">
+          <h1>NeuroSense EEG Control Center</h1>
+          <p class="brand-subtitle">A clean, modern view for EEG waveform monitoring, band power analysis, and emotion inference.</p>
+        </div>
       </div>
-      <div>
-        <div class="logo-text">Neuro<span>Sense</span></div>
-        <div class="logo-sub">EEG EMOTION RECOGNITION SYSTEM</div>
-      </div>
-    </div>
-    <div class="header-right">
-      <div class="status-pill">
-        <div class="dot" id="dot"></div>
-        <span id="conn-label">Disconnected</span>
-      </div>
-      <div class="time-badge" id="clock">--:--:--</div>
-    </div>
-  </header>
-
-  <div class="grid">
-
-    <!-- ── Waveform ── -->
-    <div class="card waveform-card">
-      <div class="card-label">Live EEG Waveform</div>
-      <canvas id="waveform-canvas"></canvas>
-      <div class="wave-stats">
-        <div class="wave-stat">Min: <span id="wmin">--</span></div>
-        <div class="wave-stat">Max: <span id="wmax">--</span></div>
-        <div class="wave-stat">Std Dev: <span id="wstd">--</span></div>
-        <div class="wave-stat">Samples/s: <span id="wsps">100</span></div>
-        <div class="wave-stat">Last Batch: <span id="wbatch">--</span></div>
+      <div class="status-summary">
+        <div class="pill"><span id="status-icon">○</span> <strong id="status-label">Offline</strong></div>
+        <div class="pill">Updated <span id="last-update">--:--:--</span></div>
       </div>
     </div>
 
-    <!-- ── Band Powers ── -->
-    <div class="card bands-card">
-      <div class="card-label">Frequency Band Powers</div>
-      <div class="bands-grid">
-        <div class="band-item band-delta">
-          <div class="band-name">Delta</div>
-          <div class="band-value" id="delta-val">--<span class="band-unit">%</span></div>
-          <div class="band-bar-track"><div class="band-bar-fill" id="delta-bar" style="width:0%"></div></div>
-          <div class="band-desc">0.5–4 Hz · Deep Sleep</div>
-        </div>
-        <div class="band-item band-theta">
-          <div class="band-name">Theta</div>
-          <div class="band-value" id="theta-val">--<span class="band-unit">%</span></div>
-          <div class="band-bar-track"><div class="band-bar-fill" id="theta-bar" style="width:0%"></div></div>
-          <div class="band-desc">4–8 Hz · Drowsiness</div>
-        </div>
-        <div class="band-item band-alpha">
-          <div class="band-name">Alpha</div>
-          <div class="band-value" id="alpha-val">--<span class="band-unit">%</span></div>
-          <div class="band-bar-track"><div class="band-bar-fill" id="alpha-bar" style="width:0%"></div></div>
-          <div class="band-desc">8–13 Hz · Relaxation</div>
-        </div>
-        <div class="band-item band-beta">
-          <div class="band-name">Beta</div>
-          <div class="band-value" id="beta-val">--<span class="band-unit">%</span></div>
-          <div class="band-bar-track"><div class="band-bar-fill" id="beta-bar" style="width:0%"></div></div>
-          <div class="band-desc">13–30 Hz · Focus</div>
-        </div>
-        <div class="band-item band-gamma">
-          <div class="band-name">Gamma</div>
-          <div class="band-value" id="gamma-val">--<span class="band-unit">%</span></div>
-          <div class="band-bar-track"><div class="band-bar-fill" id="gamma-bar" style="width:0%"></div></div>
-          <div class="band-desc">30–45 Hz · Cognition</div>
-        </div>
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Signal flow</div>
+        <div class="kpi-value" id="kpi-signal">Disconnected</div>
+        <div class="kpi-note">Live waveform activity and sample throughput.</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Model state</div>
+        <div class="kpi-value" id="kpi-model">Idle</div>
+        <div class="kpi-note">Prediction engine readiness and classification state.</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Confidence</div>
+        <div class="kpi-value" id="kpi-confidence">--%</div>
+        <div class="kpi-note">Model certainty for the last predicted emotion.</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Quality</div>
+        <div class="kpi-value" id="kpi-quality">Unknown</div>
+        <div class="kpi-note">Signal health score and noise classification.</div>
       </div>
     </div>
 
-    <!-- ── Raw Data Table ── -->
-    <div class="card rawdata-card">
-      <div class="card-label">Raw Data Log</div>
-      <div class="raw-header">
-        <span>Timestamp</span>
-        <span>Emotion</span>
-        <span>Alpha</span>
-        <span>Beta</span>
-        <span>Theta</span>
-        <span>Quality</span>
-      </div>
-      <div class="raw-scroll" id="raw-log">
-        <div class="offline-msg"><div class="big">📡</div>Waiting for ESP32 data...</div>
-      </div>
-    </div>
-
-    <!-- ── Right Column ── -->
-    <div class="right-col">
-
-      <!-- Emotion Output -->
-      <div class="card emotion-card">
-        <div class="card-label">Emotion Output</div>
-        <div class="emotion-display">
-          <div class="emotion-icon-wrap">
-            <div class="emotion-icon-inner">
-              <div class="emotion-emoji" id="emotion-emoji">🧠</div>
+    <div class="main-grid">
+      <div class="left-stack">
+        <div class="card">
+          <div class="section-title">
+            <div>
+              <h2>Live EEG waveform</h2>
+              <p>Inspect the EEG trace in real time. Touch or hover the waveform to expose amplitude and sample details.</p>
+            </div>
+            <div class="status-badge">Live visualization</div>
+          </div>
+          <div class="waveview">
+            <canvas id="waveform-canvas"></canvas>
+            <div class="wave-tooltip" id="wave-tooltip">
+              <div class="tooltip-label">EEG sample</div>
+              <div class="tooltip-value" id="tooltip-value">Amplitude 0</div>
+              <div class="tooltip-copy" id="tooltip-copy">Move over the trace to inspect the waveform.</div>
             </div>
           </div>
-          <div class="emotion-name" id="emotion-name">Waiting...</div>
-          <div class="emotion-state" id="emotion-state">No signal detected</div>
-        </div>
-        <div class="conf-wrap">
-          <div class="conf-label">Confidence</div>
-          <div class="conf-ring-wrap">
-            <div class="conf-ring">
-              <svg width="80" height="80" viewBox="0 0 80 80">
-                <circle class="conf-ring-bg" cx="40" cy="40" r="34"/>
-                <circle class="conf-ring-fill" id="conf-circle" cx="40" cy="40" r="34"
-                  stroke-dasharray="213.6" stroke-dashoffset="213.6"/>
-              </svg>
-              <div class="conf-pct" id="conf-pct">0%</div>
+          <div class="wave-meta">
+            <div class="stat-pill">
+              <strong id="meta-min">Min 0</strong>
+              <span>Minimum value in the latest batch.</span>
             </div>
-            <div class="conf-text">
-              <div class="conf-tier" id="conf-tier">—</div>
-              <div id="conf-desc">Awaiting prediction from ML model</div>
+            <div class="stat-pill">
+              <strong id="meta-max">Max 0</strong>
+              <span>Maximum value in the latest batch.</span>
+            </div>
+            <div class="stat-pill">
+              <strong id="meta-std">Std 0</strong>
+              <span>Standard deviation of waveform variation.</span>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- Signal Quality -->
-      <div class="card sigqual-card">
-        <div class="card-label">Signal Quality</div>
-        <div class="sigqual-row">
-          <div class="sigqual-name">Overall</div>
-          <div class="sigqual-badge badge-bad" id="sq-badge">No Signal</div>
-        </div>
-        <div class="quality-bar-wrap">
-          <div class="quality-label">Noise</div>
-          <div class="quality-track"><div class="quality-fill" id="sq-noise" style="width:0%;background:var(--good)"></div></div>
-          <div class="quality-val" id="sq-noise-v">--</div>
-        </div>
-        <div class="quality-bar-wrap" style="margin-top:8px">
-          <div class="quality-label">Variance</div>
-          <div class="quality-track"><div class="quality-fill" id="sq-var" style="width:0%;background:var(--accent2)"></div></div>
-          <div class="quality-val" id="sq-var-v">--</div>
-        </div>
-        <div class="quality-bar-wrap" style="margin-top:8px">
-          <div class="quality-label">50Hz</div>
-          <div class="quality-track"><div class="quality-fill" id="sq-50" style="width:0%;background:var(--accent3)"></div></div>
-          <div class="quality-val" id="sq-50-v">--</div>
-        </div>
-      </div>
-
-      <!-- Calibration Status -->
-      <div class="card calib-card">
-        <div class="card-label">Calibration</div>
-        <div class="calib-status">
-          <div class="calib-dot idle" id="calib-dot"></div>
-          <div class="calib-label" id="calib-label">Not started</div>
-        </div>
-        <div class="calib-samples" id="calib-samples">
-          <div class="calib-row">
-            <div class="calib-row-dot" style="background:var(--accent)"></div>
-            <div class="calib-row-name">Relaxed</div>
-            <div class="calib-row-count" id="cal-relaxed">0</div>
+        <div class="card">
+          <div class="section-title">
+            <div>
+              <h2>Signal quality</h2>
+              <p>Noise, clipping and artifact indicators to keep the EEG feed reliable.</p>
+            </div>
+            <div class="status-badge">Quality check</div>
           </div>
-          <div class="calib-row">
-            <div class="calib-row-dot" style="background:var(--accent2)"></div>
-            <div class="calib-row-name">Focused</div>
-            <div class="calib-row-count" id="cal-focused">0</div>
+          <div class="quality-list">
+            <div class="quality-item"><span class="quality-label">Noise 50Hz</span><span id="quality-noise" class="quality-value">--%</span></div>
+            <div class="quality-item"><span class="quality-label">Variance</span><span id="quality-var" class="quality-value">--</span></div>
+            <div class="quality-item"><span class="quality-label">Clipping</span><span id="quality-clip" class="quality-value">--</span></div>
           </div>
-
         </div>
-        <button class="calib-btn" id="calib-btn" onclick="startCalibration()">Start Calibration</button>
-      </div>
 
-      <!-- Emotion History -->
-      <div class="card history-card">
-        <div class="card-label">Recent Predictions</div>
-        <div class="history-list" id="hist-list">
-          <div class="offline-msg" style="padding:20px 0">
-            <div class="big" style="font-size:20px">📋</div>
-            No predictions yet
+        <div class="card">
+          <div class="section-title">
+            <div>
+              <h2>Recent activity</h2>
+              <p>Live history of the latest predictions and signal labels.</p>
+            </div>
+            <div class="status-badge">Recent log</div>
+          </div>
+          <div class="history-list" id="history-list">
+            <div class="history-item"><span class="history-label"><span class="history-badge"></span>Waiting for data</span><span class="history-meta">--</span></div>
           </div>
         </div>
       </div>
 
-    </div><!-- /right-col -->
-  </div><!-- /grid -->
+      <div class="right-stack">
+        <div class="card">
+          <div class="section-title">
+            <div>
+              <h2>Frequency band powers</h2>
+              <p>Alpha, beta, theta, delta and gamma energy contributions from the live EEG feed.</p>
+            </div>
+            <div class="status-badge">Frequency overview</div>
+          </div>
+          <div class="band-grid">
+            <div class="band-line" data-band="delta">
+              <div class="band-tooltip"><div class="tooltip-label">Delta</div><div class="tooltip-value">0.5-4 Hz · Deep rest and sleep</div></div>
+              <span class="band-badge" style="background: var(--delta);"></span>
+              <span class="band-title">Delta</span>
+              <div class="band-bar"><div id="delta-bar" class="band-fill" style="background: var(--delta); width: 0%"></div></div>
+              <span id="delta-val">0%</span>
+            </div>
+            <div class="band-line" data-band="theta">
+              <div class="band-tooltip"><div class="tooltip-label">Theta</div><div class="tooltip-value">4-8 Hz · Light relaxation and meditation</div></div>
+              <span class="band-badge" style="background: var(--theta);"></span>
+              <span class="band-title">Theta</span>
+              <div class="band-bar"><div id="theta-bar" class="band-fill" style="background: var(--theta); width: 0%"></div></div>
+              <span id="theta-val">0%</span>
+            </div>
+            <div class="band-line" data-band="alpha">
+              <div class="band-tooltip"><div class="tooltip-label">Alpha</div><div class="tooltip-value">8-12 Hz · Relaxed awareness and creativity</div></div>
+              <span class="band-badge" style="background: var(--alpha);"></span>
+              <span class="band-title">Alpha</span>
+              <div class="band-bar"><div id="alpha-bar" class="band-fill" style="background: var(--alpha); width: 0%"></div></div>
+              <span id="alpha-val">0%</span>
+            </div>
+            <div class="band-line" data-band="beta">
+              <div class="band-tooltip"><div class="tooltip-label">Beta</div><div class="tooltip-value">12-30 Hz · Active thinking and focus</div></div>
+              <span class="band-badge" style="background: var(--beta);"></span>
+              <span class="band-title">Beta</span>
+              <div class="band-bar"><div id="beta-bar" class="band-fill" style="background: var(--beta); width: 0%"></div></div>
+              <span id="beta-val">0%</span>
+            </div>
+            <div class="band-line" data-band="gamma">
+              <div class="band-tooltip"><div class="tooltip-label">Gamma</div><div class="tooltip-value">30-100 Hz · High-level cognitive processing</div></div>
+              <span class="band-badge" style="background: var(--gamma);"></span>
+              <span class="band-title">Gamma</span>
+              <div class="band-bar"><div id="gamma-bar" class="band-fill" style="background: var(--gamma); width: 0%"></div></div>
+              <span id="gamma-val">0%</span>
+            </div>
+          </div>
+        </div>
 
-  <footer>
-    <span>NeuroSense v2.0 · 2-Class EEG (Relaxed / Focused)</span>
-    <div class="footer-dots">
-      <div class="footer-dot active" id="fd1"></div>
-      <div class="footer-dot" id="fd2"></div>
-      <div class="footer-dot" id="fd3"></div>
+        <div class="card emotion-card">
+          <div class="section-title">
+            <div>
+              <h2>Emotion prediction</h2>
+              <p>Current inferred state based on live band power features and model confidence.</p>
+            </div>
+            <div class="status-badge">AI prediction</div>
+          </div>
+          <div class="emotion-display">
+            <div class="emotion-avatar">
+              <span id="emotion-emoji" style="font-size: 56px;">🧠</span>
+            </div>
+            <h3 class="emotion-name" id="emotion-name">Waiting</h3>
+            <p class="emotion-detail" id="emotion-detail">No prediction has been made yet.</p>
+            <div class="confidence-ring">
+              <div class="confidence-title">Confidence</div>
+              <div class="confidence-value" id="emotion-confidence">0%</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-title">
+            <div>
+              <h2>Calibration</h2>
+              <p>Collect and label EEG samples for model training.</p>
+            </div>
+            <div class="status-badge">Training data</div>
+          </div>
+          <div style="display: grid; gap: 14px;">
+            <div>
+              <label style="display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; margin-bottom: 8px; letter-spacing: 0.8px;">Current Label</label>
+              <div id="current-label" style="font-size: 18px; font-weight: 600; color: var(--accent);">Unknown</div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+              <button onclick="setLabel('Relaxed')" style="padding: 10px; background: rgba(72,216,164,0.15); border: 1px solid rgba(72,216,164,0.4); border-radius: 12px; color: #48d8a4; cursor: pointer; font-weight: 500; font-size: 13px;">Relaxed</button>
+              <button onclick="setLabel('Focused')" style="padding: 10px; background: rgba(86,216,255,0.15); border: 1px solid rgba(86,216,255,0.4); border-radius: 12px; color: #56d8ff; cursor: pointer; font-weight: 500; font-size: 13px;">Focused</button>
+            </div>
+            <div style="padding: 10px; background: rgba(255,255,255,0.05); border-radius: 12px; border: 1px solid rgba(255,255,255,0.08);">
+              <div style="font-size: 11px; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; letter-spacing: 0.8px;">Sample Counts</div>
+              <div style="display: grid; gap: 6px; font-size: 13px;">
+                <div style="display: flex; justify-content: space-between;"><span>Relaxed:</span><span id="relaxed-count" style="color: #48d8a4;">0</span></div>
+                <div style="display: flex; justify-content: space-between;"><span>Focused:</span><span id="focused-count" style="color: #56d8ff;">0</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
-    <span id="footer-status">Polling server every 1s</span>
-  </footer>
 
-</div><!-- /wrap -->
+    <footer>
+      <span>NeuroSense · EEG emotion monitoring dashboard</span>
+      <span id="footer-status">Ready to connect</span>
+    </footer>
+  </div>
 
-<script>
-/* ════════════════════════════════════════════════════
-   CONFIG — change SERVER_URL to your FastAPI address
-   ════════════════════════════════════════════════════ */
-const SERVER_URL = window.location.origin && window.location.origin !== 'null'
-  ? window.location.origin
-  : 'http://10.108.249.85:8000';
-const POLL_MS    = 1000;
 
-/* ═══════════════ Waveform renderer ════════════════ */
-const canvas = document.getElementById('waveform-canvas');
-const ctx    = canvas.getContext('2d');
-let waveData = new Array(300).fill(2048);
-let frameId  = null;
+  <script>
+    const SERVER_URL = window.location.origin !== 'null' ? window.location.origin : 'http://localhost:8000';
+    const POLL_INTERVAL = 1000;
 
-function resizeCanvas() {
-  canvas.width  = canvas.offsetWidth  * devicePixelRatio;
-  canvas.height = canvas.offsetHeight * devicePixelRatio;
-  ctx.scale(devicePixelRatio, devicePixelRatio);
-}
-resizeCanvas();
-window.addEventListener('resize', resizeCanvas);
+    const canvas = document.getElementById('waveform-canvas');
+    const ctx = canvas.getContext('2d');
+    let waveData = new Array(500).fill(2048);
+    let isCanvasReady = false;
 
-function drawWave() {
-  const W = canvas.offsetWidth, H = canvas.offsetHeight;
-  ctx.clearRect(0, 0, W, H);
-
-  // grid lines
-  ctx.strokeStyle = 'rgba(255,255,255,.04)';
-  ctx.lineWidth = 1;
-  for (let i=0; i<=4; i++) {
-    const y = H/4 * i;
-    ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke();
-  }
-  for (let i=0; i<=6; i++) {
-    const x = W/6 * i;
-    ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke();
-  }
-
-  // glow wave
-  const grad = ctx.createLinearGradient(0,0,W,0);
-  grad.addColorStop(0,   'rgba(0,240,200,0)');
-  grad.addColorStop(0.1, 'rgba(0,240,200,.9)');
-  grad.addColorStop(0.9, 'rgba(108,99,255,.9)');
-  grad.addColorStop(1,   'rgba(108,99,255,0)');
-
-  ctx.shadowColor = '#00f0c8';
-  ctx.shadowBlur  = 8;
-  ctx.strokeStyle = grad;
-  ctx.lineWidth   = 2;
-  ctx.beginPath();
-
-  const visible = waveData.slice(-300);
-  const step    = W / (visible.length - 1);
-
-  visible.forEach((v, i) => {
-    const x = i * step;
-    const y = H - ((v / 4095) * H * 0.8 + H * 0.1);
-    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-  });
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  frameId = requestAnimationFrame(drawWave);
-}
-drawWave();
-
-/* ═══════════════ Clock ═════════════════════════════ */
-function updateClock() {
-  document.getElementById('clock').textContent =
-    new Date().toLocaleTimeString('en-IN', {hour12:false});
-}
-setInterval(updateClock, 1000);
-updateClock();
-
-/* ═══════════════ Emotion config ════════════════════ */
-const EMOTIONS = {
-  Relaxed: { emoji:'😌', color:'#00f0c8', gradient:'#00f0c8, #00bcd4',
-             desc:'Brain is calm. Alpha waves dominant.' },
-  Focused: { emoji:'🎯', color:'#6c63ff', gradient:'#6c63ff, #9c27b0',
-             desc:'Concentrated. Beta waves dominant.' },
-};
-
-/* ═══════════════ History ═══════════════════════════ */
-const MAX_HIST = 6;
-let history    = [];
-
-function addHistory(emotion, confidence, time) {
-  const e = EMOTIONS[emotion];
-  history.unshift({ emotion, confidence, time, color: e?.color || '#888' });
-  if (history.length > MAX_HIST) history.pop();
-  renderHistory();
-}
-
-function renderHistory() {
-  const el = document.getElementById('hist-list');
-  if (!history.length) return;
-  el.innerHTML = history.map((h,i) => `
-    <div class="hist-item ${i>1?'old':''}">
-      <div class="hist-dot" style="background:${h.color};box-shadow:0 0 6px ${h.color}"></div>
-      <div class="hist-emo">${EMOTIONS[h.emotion]?.emoji||'🧠'} ${h.emotion}</div>
-      <div class="hist-conf">${h.confidence}%</div>
-      <div class="hist-time">${h.time}</div>
-    </div>`).join('');
-}
-
-/* ═══════════════ Raw log ════════════════════════════ */
-const MAX_LOG = 30;
-let logRows   = [];
-
-function addLogRow(ts, emotion, alpha, beta, theta, quality) {
-  logRows.unshift({ ts, emotion, alpha, beta, theta, quality });
-  if (logRows.length > MAX_LOG) logRows.pop();
-  renderLog();
-}
-
-function renderLog() {
-  const el = document.getElementById('raw-log');
-  el.innerHTML = logRows.map(r => `
-    <div class="raw-row">
-      <span class="ts">${r.ts}</span>
-      <span><span class="lbl lbl-${r.emotion}">${r.emotion}</span></span>
-      <span style="color:var(--alpha)">${r.alpha}%</span>
-      <span style="color:var(--beta)">${r.beta}%</span>
-      <span style="color:var(--theta)">${r.theta}%</span>
-      <span style="color:${r.quality==='good'?'var(--good)':r.quality==='warn'?'var(--warn)':'var(--bad)'}">${r.quality}</span>
-    </div>`).join('');
-}
-
-/* ═══════════════ Update UI from data ══════════════ */
-let lastEmotion = null;
-
-function updateUI(data) {
-  const { features, emotion, confidence, quality, samples } = data;
-
-  // connection indicator
-  document.getElementById('dot').classList.add('connected');
-  document.getElementById('conn-label').textContent = 'Connected';
-
-  // waveform
-  if (samples && samples.length) {
-    waveData.push(...samples);
-    if (waveData.length > 600) waveData = waveData.slice(-600);
-    const min = Math.min(...samples), max = Math.max(...samples);
-    const mean = samples.reduce((a,b)=>a+b,0)/samples.length;
-    const std  = Math.sqrt(samples.reduce((a,b)=>a+(b-mean)**2,0)/samples.length);
-    document.getElementById('wmin').textContent   = min;
-    document.getElementById('wmax').textContent   = max;
-    document.getElementById('wstd').textContent   = std.toFixed(1);
-    document.getElementById('wbatch').textContent = samples.length + ' pts';
-  }
-
-  // band powers
-  if (features) {
-    const d = features.delta || 0, t = features.theta || 0;
-    const a = features.alpha || 0, b = features.beta || 0, g = features.gamma || 0;
-    document.getElementById('delta-val').innerHTML = `${d}<span class="band-unit">%</span>`;
-    document.getElementById('theta-val').innerHTML = `${t}<span class="band-unit">%</span>`;
-    document.getElementById('alpha-val').innerHTML = `${a}<span class="band-unit">%</span>`;
-    document.getElementById('beta-val').innerHTML  = `${b}<span class="band-unit">%</span>`;
-    document.getElementById('gamma-val').innerHTML = `${g}<span class="band-unit">%</span>`;
-    document.getElementById('delta-bar').style.width = d + '%';
-    document.getElementById('theta-bar').style.width = t + '%';
-    document.getElementById('alpha-bar').style.width = a + '%';
-    document.getElementById('beta-bar').style.width  = b + '%';
-    document.getElementById('gamma-bar').style.width = g + '%';
-  }
-
-  // emotion output
-  if (emotion && emotion !== 'unknown') {
-    const e = EMOTIONS[emotion];
-    if (e) {
-      document.getElementById('emotion-emoji').textContent = e.emoji;
-      document.getElementById('emotion-name').textContent  = emotion;
-      document.getElementById('emotion-name').style.background = `linear-gradient(135deg,${e.gradient})`;
-      document.getElementById('emotion-name').style.webkitBackgroundClip = 'text';
+    function resizeCanvas() {
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = canvas.offsetWidth * ratio;
+      canvas.height = canvas.offsetHeight * ratio;
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      isCanvasReady = true;
     }
-    document.getElementById('emotion-state').textContent = e ? e.desc : 'Live prediction active';
 
-    // confidence ring
-    const c = confidence || 0;
-    const circumference = 213.6;
-    const offset = circumference - (c / 100) * circumference;
-    document.getElementById('conf-circle').style.strokeDashoffset = offset;
-    document.getElementById('conf-pct').textContent = c + '%';
-    const tier = c>=80?'High Confidence':c>=60?'Moderate':'Low Confidence';
-    document.getElementById('conf-tier').textContent = tier;
-    document.getElementById('conf-desc').textContent =
-      c>=80 ? 'Model is highly certain about this state.' :
-      c>=60 ? 'Prediction is likely, some uncertainty.' :
-               'Weak signal or ambiguous state.';
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
 
-    // history
-    if (emotion !== lastEmotion) {
-      addHistory(emotion, c, new Date().toLocaleTimeString('en-IN',{hour12:false}));
-      lastEmotion = emotion;
+    const tooltip = document.getElementById('wave-tooltip');
+    const tooltipValue = document.getElementById('tooltip-value');
+    const tooltipCopy = document.getElementById('tooltip-copy');
+
+    function updateTooltip(event) {
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.min(Math.max(event.clientX - rect.left, 0), rect.width);
+      const i = Math.round((waveData.length - 1) * (x / rect.width));
+      const sample = waveData[i] || 0;
+      const percent = ((sample / 4095) * 100).toFixed(1);
+      tooltipValue.textContent = `Amplitude ${sample}`;
+      tooltipCopy.textContent = `Sample ${i + 1} of ${waveData.length} · ${percent}% range`;
+      tooltip.style.left = `${Math.min(rect.width - 240, Math.max(16, x + 12))}px`;
+      tooltip.style.top = `${Math.min(rect.height - 90, Math.max(16, event.clientY - rect.top + 12))}px`;
+      tooltip.classList.add('visible');
     }
-  }
 
-  // signal quality
-  if (quality) {
-    const badge = document.getElementById('sq-badge');
-    badge.textContent = quality.quality.toUpperCase();
-    badge.className = 'sigqual-badge badge-' + quality.quality;
+    canvas.addEventListener('pointermove', updateTooltip);
+    canvas.addEventListener('pointerenter', () => tooltip.classList.add('visible'));
+    canvas.addEventListener('pointerleave', () => tooltip.classList.remove('visible'));
 
-    const noisePct = Math.min(100, (quality.noise_50hz || 0) * 2);
-    document.getElementById('sq-noise').style.width      = noisePct + '%';
-    document.getElementById('sq-noise').style.background =
-      noisePct > 60 ? 'var(--bad)' : noisePct > 30 ? 'var(--warn)' : 'var(--good)';
-    document.getElementById('sq-noise-v').textContent = (quality.noise_50hz||0) + '%';
+    // Band tooltips
+    document.querySelectorAll('.band-line').forEach(bandLine => {
+      const bandTooltip = bandLine.querySelector('.band-tooltip');
+      
+      bandLine.addEventListener('pointerenter', () => {
+        bandTooltip.classList.add('visible');
+      });
+      
+      bandLine.addEventListener('pointerleave', () => {
+        bandTooltip.classList.remove('visible');
+      });
+    });
 
-    const varPct = Math.min(100, (quality.std||0) / 15);
-    document.getElementById('sq-var').style.width      = varPct + '%';
-    document.getElementById('sq-var-v').textContent    = (quality.std||0);
+    function drawWaveform() {
+      if (!isCanvasReady) return;
+      const w = canvas.offsetWidth;
+      const h = canvas.offsetHeight;
+      ctx.clearRect(0, 0, w, h);
 
-    const clipPct = Math.min(100, (quality.clipping||0));
-    document.getElementById('sq-50').style.width    = clipPct + '%';
-    document.getElementById('sq-50-v').textContent  = (quality.clipping||0);
-  }
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,.08)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 6; i++) {
+        ctx.beginPath();
+        ctx.moveTo((w / 6) * i, 0);
+        ctx.lineTo((w / 6) * i, h);
+        ctx.stroke();
+      }
+      for (let i = 1; i < 4; i++) {
+        ctx.beginPath();
+        ctx.moveTo(0, (h / 4) * i);
+        ctx.lineTo(w, (h / 4) * i);
+        ctx.stroke();
+      }
+      ctx.restore();
 
-  // raw log row
-  if (features && emotion) {
-    addLogRow(
-      new Date().toLocaleTimeString('en-IN',{hour12:false}),
-      emotion || 'unknown',
-      features.alpha, features.beta, features.theta,
-      quality?.quality || 'unknown'
-    );
-  }
+      ctx.save();
+      const gradient = ctx.createLinearGradient(0, 0, w, 0);
+      gradient.addColorStop(0, 'rgba(86,216,255,.95)');
+      gradient.addColorStop(0.35, 'rgba(74,182,255,.9)');
+      gradient.addColorStop(0.7, 'rgba(125,139,255,.85)');
+      gradient.addColorStop(1, 'rgba(125,139,255,.2)');
+      ctx.strokeStyle = gradient;
+      ctx.lineWidth = 2.5;
+      ctx.shadowColor = 'rgba(86,216,255,.35)';
+      ctx.shadowBlur = 18;
+      ctx.beginPath();
 
-  // footer dots animation
-  ['fd1','fd2','fd3'].forEach((id,i) => {
-    document.getElementById(id).classList.toggle('active', Date.now() % 3000 < (i+1)*1000);
-  });
-}
+      const visible = waveData.slice(-500);
+      visible.forEach((value, index) => {
+        const px = (index / (visible.length - 1)) * w;
+        const py = h - ((value / 4095) * h * 0.82 + h * 0.09);
+        if (index === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
 
-/* ═══════════════ Polling loop ══════════════════════ */
-let failCount = 0;
-
-async function poll() {
-  try {
-    const res = await fetch(`${SERVER_URL}/latest`, { signal: AbortSignal.timeout(2000) });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const data = await res.json();
-    updateUI(data);
-    failCount = 0;
-    document.getElementById('footer-status').textContent =
-      'Last update: ' + new Date().toLocaleTimeString('en-IN',{hour12:false});
-  } catch (err) {
-    failCount++;
-    if (failCount >= 2) {
-      document.getElementById('dot').classList.remove('connected');
-      document.getElementById('conn-label').textContent = 'Disconnected';
-      document.getElementById('footer-status').textContent = 'Server unreachable — retrying...';
+      ctx.stroke();
+      ctx.restore();
+      requestAnimationFrame(drawWaveform);
     }
-  }
-}
 
-setInterval(poll, POLL_MS);
-poll();
+    drawWaveform();
 
-/* ═══════════════ Calibration ═══════════════════════ */
-let calibActive = false;
-
-function startCalibration() {
-  window.open('http://localhost:8000/calibrate', '_blank');
-  calibActive = true;
-  document.getElementById('calib-dot').className = 'calib-dot active';
-  document.getElementById('calib-label').textContent = 'Calibration running in terminal...';
-  document.getElementById('calib-btn').disabled = true;
-  document.getElementById('calib-btn').textContent = 'Calibration Active';
-}
-
-async function pollCalibration() {
-  try {
-    const res = await fetch(`${SERVER_URL}/status`, { signal: AbortSignal.timeout(2000) });
-    if (!res.ok) return;
-    const data = await res.json();
-    const counts = data.sample_counts || {};
-    document.getElementById('cal-relaxed').textContent = counts.Relaxed || 0;
-    document.getElementById('cal-focused').textContent = counts.Focused || 0;
-
-
-    const total = Object.values(counts).reduce((a, b) => a + b, 0);
-    if (total > 0 && !calibActive) {
-      document.getElementById('calib-dot').className = 'calib-dot done';
-      document.getElementById('calib-label').textContent = 'Data collected — ready to train';
+    function setText(id, text) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
     }
-  } catch (err) {}
-}
 
-setInterval(pollCalibration, 3000);
-pollCalibration();
-</script>
+    const EMOTIONS = {
+      Relaxed: { emoji: '😌', label: 'Relaxed focus', desc: 'Calm brain state with alpha dominance.' },
+      Focused: { emoji: '🎯', label: 'Focused state', desc: 'Beta activity indicates attention.' },
+      Positive: { emoji: '😊', label: 'Positive mood', desc: 'Elevated engagement.' },
+      Negative: { emoji: '😟', label: 'Negative mood', desc: 'Increased stress pattern.' },
+      unknown: { emoji: '🧠', label: 'No reading', desc: 'Signal or model needs more data.' }
+    };
+
+    function updateMetrics(data) {
+      const { features, emotion, confidence, quality, samples } = data;
+
+      setText('status-label', 'Connected');
+      const statusIcon = document.getElementById('status-icon');
+      if (statusIcon) statusIcon.textContent = '●';
+      setText('kpi-signal', 'Live');
+      setText('kpi-model', 'Active');
+      setText('footer-status', 'Receiving live EEG updates');
+      setText('last-update', new Date().toLocaleTimeString('en-IN', { hour12: false }));
+
+      if (samples && samples.length) {
+        waveData.push(...samples);
+        if (waveData.length > 800) waveData = waveData.slice(-800);
+        setText('meta-min', `Min ${Math.min(...samples)}`);
+        setText('meta-max', `Max ${Math.max(...samples)}`);
+        const avg = samples.reduce((sum, x) => sum + x, 0) / samples.length;
+        const std = Math.sqrt(samples.reduce((sum, x) => sum + (x - avg) ** 2, 0) / samples.length);
+        setText('meta-std', `Std ${std.toFixed(1)}`);
+      }
+
+      if (features) {
+        ['delta', 'theta', 'alpha', 'beta', 'gamma'].forEach(name => {
+          const value = features[name] || 0;
+          setText(`${name}-val`, `${value}%`);
+          const bar = document.getElementById(`${name}-bar`);
+          if (bar) bar.style.width = `${Math.min(100, value)}%`;
+        });
+      }
+
+      if (quality) {
+        setText('kpi-quality', quality.quality.toUpperCase());
+        setText('quality-noise', `${quality.noise_50hz || 0}%`);
+        setText('quality-var', `${quality.std || 0}`);
+        setText('quality-clip', `${quality.clipping || 0}`);
+      }
+
+      const emotionKey = emotion || 'unknown';
+      const current = EMOTIONS[emotionKey] || EMOTIONS.unknown;
+      setText('emotion-emoji', current.emoji);
+      setText('emotion-name', current.label);
+      setText('emotion-detail', current.desc);
+      setText('emotion-confidence', `${confidence || 0}%`);
+      setText('kpi-confidence', `${confidence || 0}%`);
+
+      const historyList = document.getElementById('history-list');
+      if (historyList) {
+        historyList.innerHTML = '';
+        if (data.history && data.history.length) {
+          data.history.slice(0, 6).forEach(entry => {
+            const item = document.createElement('div');
+            item.className = 'history-item';
+            item.innerHTML = `<span class="history-label"><span class="history-badge" style="background:${entry.color}"></span>${entry.title}</span><span class="history-meta">${entry.time}</span>`;
+            historyList.appendChild(item);
+          });
+        } else {
+          historyList.innerHTML = `<div class="history-item"><span class="history-label"><span class="history-badge"></span>No activity yet</span><span class="history-meta">--</span></div>`;
+        }
+      }
+    }
+
+    function fetchLatest() {
+      fetch(`${SERVER_URL}/latest`, { signal: AbortSignal.timeout(2000) })
+        .then(res => res.ok ? res.json() : Promise.reject(res))
+        .then(data => {
+          updateMetrics(data);
+        })
+        .catch(() => {
+          setText('status-label', 'Disconnected');
+          const statusIcon = document.getElementById('status-icon');
+          if (statusIcon) statusIcon.textContent = '○';
+          setText('kpi-signal', 'Offline');
+          setText('kpi-model', 'Idle');
+          setText('footer-status', 'Unable to reach server');
+          setText('kpi-quality', 'Unknown');
+          setText('emotion-name', 'Waiting');
+          setText('emotion-confidence', '0%');
+          setText('last-update', new Date().toLocaleTimeString('en-IN', { hour12: false }));
+        });
+    }
+
+    setInterval(fetchLatest, POLL_INTERVAL);
+    fetchLatest();
+
+    async function setLabel(label) {
+      try {
+        const response = await fetch(`${SERVER_URL}/set_label/${label}`);
+        if (response.ok) {
+          document.getElementById('current-label').textContent = label;
+          console.log(`Label set to: ${label}`);
+          fetchStatus();
+        }
+      } catch (error) {
+        console.error('Error setting label:', error);
+      }
+    }
+
+    async function fetchStatus() {
+      try {
+        const response = await fetch(`${SERVER_URL}/status`);
+        const data = await response.json();
+        
+        // Update current label
+        document.getElementById('current-label').textContent = data.current_label || 'Unknown';
+        
+        // Update sample counts
+        const sampleCounts = data.sample_counts || {};
+        document.getElementById('relaxed-count').textContent = sampleCounts['Relaxed'] || 0;
+        document.getElementById('focused-count').textContent = sampleCounts['Focused'] || 0;
+      } catch (error) {
+        console.error('Error fetching status:', error);
+      }
+    }
+
+    // Fetch status initially and then every 2 seconds
+    fetchStatus();
+    setInterval(fetchStatus, 2000);
+  </script>
 </body>
 </html>
