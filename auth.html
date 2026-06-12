@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NeuroSense - Authenticate</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #061221;
+      --surface: rgba(10, 22, 42, 0.92);
+      --panel: #0d1f3a;
+      --border: rgba(116, 183, 255, 0.16);
+      --text: #e9f4ff;
+      --muted: #8ea6c3;
+      --accent: #56d8ff;
+      --accent-strong: #4ab6ff;
+      --good: #48d8a4;
+      --warn: #f7b64c;
+      --bad: #ff6b7f;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Inter', sans-serif;
+      color: var(--text);
+      background: radial-gradient(circle at top left, rgba(86, 216, 255, 0.08), transparent 30%),
+        radial-gradient(circle at bottom right, rgba(125, 139, 255, 0.06), transparent 28%),
+        linear-gradient(180deg, #08111f 0%, #04090f 100%);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 24px;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px),
+        linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px);
+      background-size: 42px 42px;
+      opacity: 0.14;
+      pointer-events: none;
+    }
+
+    .login-container {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 480px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 32px;
+      justify-content: center;
+    }
+
+    .brand-icon {
+      width: 56px;
+      height: 56px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, rgba(86,216,255,.9), rgba(74,182,255,.72));
+      display: grid;
+      place-items: center;
+      box-shadow: 0 20px 60px rgba(86,216,255,.12);
+    }
+
+    .brand-title {
+      text-align: center;
+    }
+
+    .brand-title h1 {
+      margin: 0;
+      font-size: clamp(24px, 3vw, 32px);
+      letter-spacing: -0.04em;
+    }
+
+    .brand-title p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 32px;
+      backdrop-filter: blur(20px);
+      box-shadow: 0 24px 80px rgba(0,0,0,.4);
+    }
+
+    .card + .card {
+      margin-top: 20px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .card-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+    }
+
+    .card-icon.brain {
+      background: rgba(86,216,255,.15);
+      border: 1px solid rgba(86,216,255,.25);
+    }
+
+    .card-icon.key {
+      background: rgba(247,182,76,.15);
+      border: 1px solid rgba(247,182,76,.25);
+    }
+
+    .card-title {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .card-subtitle {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 14px 24px;
+      border-radius: 14px;
+      border: none;
+      font-family: 'Inter', sans-serif;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-brain {
+      background: linear-gradient(135deg, rgba(86,216,255,.9), rgba(74,182,255,.8));
+      color: #fff;
+      box-shadow: 0 8px 32px rgba(86,216,255,.25);
+    }
+
+    .btn-brain:hover:not(:disabled) {
+      box-shadow: 0 12px 40px rgba(86,216,255,.35);
+      transform: translateY(-1px);
+    }
+
+    .btn-key {
+      background: linear-gradient(135deg, rgba(247,182,76,.9), rgba(245,163,60,.8));
+      color: #1a1200;
+      box-shadow: 0 8px 32px rgba(247,182,76,.2);
+    }
+
+    .btn-key:hover:not(:disabled) {
+      box-shadow: 0 12px 40px rgba(247,182,76,.3);
+      transform: translateY(-1px);
+    }
+
+    .input-group {
+      display: grid;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .input-field {
+      width: 100%;
+      padding: 14px 18px;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,.1);
+      background: rgba(255,255,255,.05);
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 15px;
+      outline: none;
+      transition: border-color .2s ease;
+    }
+
+    .input-field::placeholder {
+      color: rgba(255,255,255,.25);
+    }
+
+    .input-field:focus {
+      border-color: rgba(247,182,76,.5);
+    }
+
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin: 24px 0;
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+    }
+
+    .divider::before,
+    .divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: rgba(255,255,255,.08);
+    }
+
+    /* Countdown */
+    .countdown-container {
+      text-align: center;
+      padding: 20px 0;
+    }
+
+    .countdown-ring {
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      margin: 0 auto 20px;
+      position: relative;
+      display: grid;
+      place-items: center;
+    }
+
+    .countdown-ring svg {
+      position: absolute;
+      inset: 0;
+      transform: rotate(-90deg);
+    }
+
+    .countdown-ring circle {
+      fill: none;
+      stroke-width: 4;
+    }
+
+    .countdown-ring .ring-bg {
+      stroke: rgba(255,255,255,.08);
+    }
+
+    .countdown-ring .ring-fill {
+      stroke: var(--accent);
+      stroke-dasharray: 339.292;
+      stroke-dashoffset: 339.292;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 1s linear;
+    }
+
+    .countdown-number {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 36px;
+      font-weight: 700;
+      color: var(--accent);
+      z-index: 1;
+    }
+
+    .countdown-label {
+      color: var(--muted);
+      font-size: 14px;
+      margin-top: 8px;
+    }
+
+    .countdown-instruction {
+      color: var(--text);
+      font-size: 15px;
+      margin-top: 16px;
+      padding: 12px 16px;
+      background: rgba(86,216,255,.08);
+      border-radius: 12px;
+      border: 1px solid rgba(86,216,255,.15);
+    }
+
+    /* Status messages */
+    .status-msg {
+      text-align: center;
+      padding: 24px;
+      border-radius: 16px;
+      margin-top: 16px;
+    }
+
+    .status-msg.success {
+      background: rgba(72,216,164,.1);
+      border: 1px solid rgba(72,216,164,.3);
+      color: var(--good);
+    }
+
+    .status-msg.error {
+      background: rgba(255,107,127,.1);
+      border: 1px solid rgba(255,107,127,.3);
+      color: var(--bad);
+    }
+
+    .status-msg .status-icon {
+      font-size: 48px;
+      margin-bottom: 12px;
+      display: block;
+    }
+
+    .status-msg .status-text {
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .status-msg .status-detail {
+      font-size: 13px;
+      opacity: 0.8;
+    }
+
+    .spinner {
+      width: 20px;
+      height: 20px;
+      border: 2px solid rgba(255,255,255,.2);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin .6s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .footer-note {
+      text-align: center;
+      margin-top: 24px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .footer-note a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .footer-note a:hover {
+      text-decoration: underline;
+    }
+
+    @media (max-width: 520px) {
+      .card { padding: 24px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="login-container">
+    <div class="brand">
+      <div class="brand-icon">
+        <span style="font-size: 28px; color: #fff;">&#129504;</span>
+      </div>
+      <div class="brand-title">
+        <h1>NeuroSense</h1>
+        <p>EEG Authentication Required</p>
+      </div>
+    </div>
+
+    <!-- Brain Auth Card -->
+    <div class="card" id="brain-card">
+      <div class="card-header">
+        <div class="card-icon brain">&#129504;</div>
+        <div>
+          <div class="card-title">Brain Authentication</div>
+          <div class="card-subtitle">Verify your identity with brainwaves</div>
+        </div>
+      </div>
+
+      <div id="brain-idle">
+        <p style="color: var(--muted); font-size: 14px; margin: 0 0 20px; line-height: 1.7;">
+          Connect your EEG headset and focus on your mental password. The system will record your brainwave pattern for 10 seconds.
+        </p>
+        <button class="btn btn-brain" id="btn-start-auth" onclick="startBrainAuth()">
+          Start Brain Authentication
+        </button>
+      </div>
+
+      <div id="brain-countdown" style="display: none;">
+        <div class="countdown-container">
+          <div class="countdown-ring">
+            <svg viewBox="0 0 120 120">
+              <circle class="ring-bg" cx="60" cy="60" r="54" />
+              <circle class="ring-fill" id="countdown-ring-fill" cx="60" cy="60" r="54" />
+            </svg>
+            <span class="countdown-number" id="countdown-number">10</span>
+          </div>
+          <div class="countdown-label">seconds remaining</div>
+          <div class="countdown-instruction">
+            Focus on your mental password. Stay still and concentrate.
+          </div>
+        </div>
+      </div>
+
+      <div id="brain-result" style="display: none;"></div>
+    </div>
+
+    <div class="divider">or</div>
+
+    <!-- Master Key Card -->
+    <div class="card" id="key-card">
+      <div class="card-header">
+        <div class="card-icon key">&#128273;</div>
+        <div>
+          <div class="card-title">Master Key</div>
+          <div class="card-subtitle">Use a backup key to access the dashboard</div>
+        </div>
+      </div>
+
+      <div class="input-group">
+        <input type="password" class="input-field" id="master-key-input"
+          placeholder="Enter master key..." onkeydown="if(event.key==='Enter') authenticateMasterKey()" />
+      </div>
+      <button class="btn btn-key" id="btn-master-key" onclick="authenticateMasterKey()">
+        Authenticate with Key
+      </button>
+      <div id="master-key-result" style="display: none;"></div>
+    </div>
+
+    <div class="footer-note">
+      <a href="/calibrate">Calibration Mode</a> &middot; NeuroSense EEG System
+    </div>
+  </div>
+
+  <script>
+    const SERVER_URL = window.location.origin !== 'null' ? window.location.origin : 'http://localhost:8000';
+    let authPollInterval = null;
+
+    // Check if already authenticated
+    fetch(`${SERVER_URL}/auth/status`, { credentials: 'same-origin' })
+      .then(r => r.json())
+      .then(data => {
+        if (data.authenticated) window.location.href = '/dashboard';
+      })
+      .catch(() => {});
+
+    function startBrainAuth() {
+      const btn = document.getElementById('btn-start-auth');
+      btn.disabled = true;
+      btn.innerHTML = '<div class="spinner"></div> Starting...';
+
+      fetch(`${SERVER_URL}/auth/start`, { method: 'POST', credentials: 'same-origin' })
+        .then(r => r.json())
+        .then(data => {
+          if (data.status === 'collecting') {
+            showCountdown(data.duration || 10);
+          } else {
+            showError('brain-result', 'brain-idle', 'Failed to start collection');
+            btn.disabled = false;
+            btn.innerHTML = 'Start Brain Authentication';
+          }
+        })
+        .catch(err => {
+          showError('brain-result', 'brain-idle', 'Cannot connect to server');
+          btn.disabled = false;
+          btn.innerHTML = 'Start Brain Authentication';
+        });
+    }
+
+    function showCountdown(seconds) {
+      document.getElementById('brain-idle').style.display = 'none';
+      document.getElementById('brain-countdown').style.display = 'block';
+      document.getElementById('brain-result').style.display = 'none';
+
+      const ringFill = document.getElementById('countdown-ring-fill');
+      const circumference = 2 * Math.PI * 54;
+      ringFill.style.strokeDasharray = circumference;
+      ringFill.style.strokeDashoffset = circumference;
+
+      let remaining = seconds;
+      const numberEl = document.getElementById('countdown-number');
+      numberEl.textContent = remaining;
+
+      const interval = setInterval(() => {
+        remaining--;
+        numberEl.textContent = remaining;
+        const progress = (seconds - remaining) / seconds;
+        ringFill.style.strokeDashoffset = circumference * (1 - progress);
+
+        if (remaining <= 0) {
+          clearInterval(interval);
+          verifyBrainAuth();
+        }
+      }, 1000);
+    }
+
+    function verifyBrainAuth() {
+      document.getElementById('brain-countdown').innerHTML = `
+        <div style="text-align: center; padding: 20px;">
+          <div class="spinner" style="margin: 0 auto 16px;"></div>
+          <div style="color: var(--muted);">Processing brainwaves...</div>
+        </div>`;
+
+      fetch(`${SERVER_URL}/auth/verify`, { method: 'POST', credentials: 'same-origin' })
+        .then(r => r.json())
+        .then(data => {
+          if (data.success) {
+            document.cookie = `session_token=${data.token}; path=/; SameSite=Lax; max-age=3600`;
+            showSuccess('brain-result', 'brain-countdown', 'Identity Verified', 'Redirecting to dashboard...');
+            setTimeout(() => { window.location.href = '/dashboard'; }, 1500);
+          } else {
+            let detail = data.error || 'Biometric mismatch. Try again.';
+            if (data.alpha_diff !== undefined) {
+              detail = `Alpha: ${data.alpha_diff}% off, Beta: ${data.beta_diff}% off (tolerance: ${data.tolerance * 100}%)`;
+            }
+            showError('brain-result', 'brain-countdown', 'Access Denied', detail);
+            resetBrainUI();
+          }
+        })
+        .catch(err => {
+          showError('brain-result', 'brain-countdown', 'Verification failed');
+          resetBrainUI();
+        });
+    }
+
+    function resetBrainUI() {
+      setTimeout(() => {
+        document.getElementById('brain-idle').style.display = 'block';
+        document.getElementById('brain-countdown').style.display = 'none';
+        document.getElementById('brain-countdown').innerHTML = `
+          <div class="countdown-container">
+            <div class="countdown-ring">
+              <svg viewBox="0 0 120 120">
+                <circle class="ring-bg" cx="60" cy="60" r="54" />
+                <circle class="ring-fill" id="countdown-ring-fill" cx="60" cy="60" r="54" />
+              </svg>
+              <span class="countdown-number" id="countdown-number">10</span>
+            </div>
+            <div class="countdown-label">seconds remaining</div>
+            <div class="countdown-instruction">Focus on your mental password. Stay still and concentrate.</div>
+          </div>`;
+        const btn = document.getElementById('btn-start-auth');
+        btn.disabled = false;
+        btn.innerHTML = 'Start Brain Authentication';
+      }, 3000);
+    }
+
+    function authenticateMasterKey() {
+      const input = document.getElementById('master-key-input');
+      const key = input.value.trim();
+      if (!key) {
+        showInlineError('master-key-result', 'Please enter a key');
+        return;
+      }
+
+      const btn = document.getElementById('btn-master-key');
+      btn.disabled = true;
+      btn.innerHTML = '<div class="spinner"></div> Verifying...';
+
+      fetch(`${SERVER_URL}/auth/master-key`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ key })
+      })
+        .then(r => r.json())
+        .then(data => {
+          if (data.success) {
+            document.cookie = `session_token=${data.token}; path=/; SameSite=Lax; max-age=3600`;
+            showInlineSuccess('master-key-result', 'Authenticated! Redirecting...');
+            setTimeout(() => { window.location.href = '/dashboard'; }, 1200);
+          } else {
+            showInlineError('master-key-result', data.error || 'Invalid key');
+            btn.disabled = false;
+            btn.innerHTML = 'Authenticate with Key';
+          }
+        })
+        .catch(err => {
+          showInlineError('master-key-result', 'Connection failed');
+          btn.disabled = false;
+          btn.innerHTML = 'Authenticate with Key';
+        });
+    }
+
+    function showSuccess(resultId, hideId, title, detail) {
+      const el = document.getElementById(resultId);
+      document.getElementById(hideId).style.display = 'none';
+      el.style.display = 'block';
+      el.innerHTML = `
+        <div class="status-msg success">
+          <span class="status-icon">&#9989;</span>
+          <div class="status-text">${title}</div>
+          <div class="status-detail">${detail || ''}</div>
+        </div>`;
+    }
+
+    function showError(resultId, hideId, title, detail) {
+      const el = document.getElementById(resultId);
+      document.getElementById(hideId).style.display = 'none';
+      el.style.display = 'block';
+      el.innerHTML = `
+        <div class="status-msg error">
+          <span class="status-icon">&#10060;</span>
+          <div class="status-text">${title}</div>
+          <div class="status-detail">${detail || ''}</div>
+        </div>`;
+    }
+
+    function showInlineError(resultId, msg) {
+      const el = document.getElementById(resultId);
+      el.style.display = 'block';
+      el.innerHTML = `<div style="color: var(--bad); font-size: 13px; margin-top: 12px; text-align: center;">${msg}</div>`;
+    }
+
+    function showInlineSuccess(resultId, msg) {
+      const el = document.getElementById(resultId);
+      el.style.display = 'block';
+      el.innerHTML = `<div style="color: var(--good); font-size: 13px; margin-top: 12px; text-align: center;">${msg}</div>`;
+    }
+  </script>
+</body>
+</html>

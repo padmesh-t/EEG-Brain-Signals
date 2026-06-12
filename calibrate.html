@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NeuroSense - Calibration</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #061221;
+      --surface: rgba(10, 22, 42, 0.92);
+      --border: rgba(116, 183, 255, 0.16);
+      --text: #e9f4ff;
+      --muted: #8ea6c3;
+      --accent: #56d8ff;
+      --good: #48d8a4;
+      --warn: #f7b64c;
+      --bad: #ff6b7f;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Inter', sans-serif;
+      color: var(--text);
+      background: radial-gradient(circle at top left, rgba(86, 216, 255, 0.08), transparent 30%),
+        radial-gradient(circle at bottom right, rgba(125, 139, 255, 0.06), transparent 28%),
+        linear-gradient(180deg, #08111f 0%, #04090f 100%);
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px),
+        linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px);
+      background-size: 42px 42px;
+      opacity: 0.14;
+      pointer-events: none;
+    }
+
+    .page {
+      position: relative;
+      z-index: 1;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 28px 24px 40px;
+    }
+
+    .page-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, rgba(86,216,255,.9), rgba(74,182,255,.72));
+      display: grid;
+      place-items: center;
+      box-shadow: 0 16px 48px rgba(86,216,255,.12);
+    }
+
+    .brand-title h1 {
+      margin: 0;
+      font-size: clamp(22px, 2vw, 30px);
+      letter-spacing: -0.04em;
+    }
+
+    .brand-title p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .back-btn {
+      padding: 10px 20px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.05);
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all .2s ease;
+      text-decoration: none;
+    }
+
+    .back-btn:hover {
+      background: rgba(255,255,255,.1);
+      border-color: rgba(255,255,255,.2);
+    }
+
+    /* Summary Bar */
+    .summary-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 14px;
+      margin-bottom: 28px;
+    }
+
+    .summary-card {
+      background: rgba(255,255,255,.04);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 16px;
+      padding: 16px 18px;
+      text-align: center;
+    }
+
+    .summary-card .label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .summary-card .value {
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .summary-card .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* Tier Section */
+    .tier {
+      margin-bottom: 28px;
+    }
+
+    .tier-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .tier-title {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .tier-badge {
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .tier-badge.unlocked {
+      background: rgba(72,216,164,.15);
+      border: 1px solid rgba(72,216,164,.3);
+      color: var(--good);
+    }
+
+    .tier-badge.locked {
+      background: rgba(255,107,127,.1);
+      border: 1px solid rgba(255,107,127,.25);
+      color: var(--bad);
+    }
+
+    .tier-unlock-info {
+      font-size: 12px;
+      color: var(--muted);
+      margin-left: auto;
+    }
+
+    /* Mode Grid */
+    .mode-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 16px;
+    }
+
+    .mode-card {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 24px;
+      transition: all .25s ease;
+      overflow: hidden;
+    }
+
+    .mode-card.locked {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    .mode-card.recording {
+      border-color: var(--bad);
+      box-shadow: 0 0 30px rgba(255,107,127,.15);
+    }
+
+    .mode-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(255,255,255,.02), transparent 28%);
+    }
+
+    .mode-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .mode-label {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .mode-count {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .mode-count strong {
+      color: var(--text);
+      font-size: 18px;
+    }
+
+    .mode-instruction {
+      font-size: 13px;
+      line-height: 1.7;
+      color: var(--muted);
+      margin-bottom: 16px;
+      padding: 12px 14px;
+      background: rgba(0,0,0,.2);
+      border-radius: 12px;
+      border-left: 3px solid;
+    }
+
+    .progress-bar {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.06);
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width .6s ease;
+    }
+
+    .mode-actions {
+      display: flex;
+      gap: 10px;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 12px 16px;
+      border-radius: 12px;
+      border: none;
+      font-family: 'Inter', sans-serif;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-start {
+      background: linear-gradient(135deg, rgba(72,216,164,.85), rgba(56,196,140,.75));
+      color: #fff;
+    }
+
+    .btn-start:hover:not(:disabled) {
+      box-shadow: 0 8px 28px rgba(72,216,164,.3);
+      transform: translateY(-1px);
+    }
+
+    .btn-stop {
+      background: linear-gradient(135deg, rgba(255,107,127,.85), rgba(240,80,100,.75));
+      color: #fff;
+    }
+
+    .btn-stop:hover:not(:disabled) {
+      box-shadow: 0 8px 28px rgba(255,107,127,.3);
+      transform: translateY(-1px);
+    }
+
+    /* Recording Overlay */
+    .recording-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(4, 9, 15, 0.92);
+      backdrop-filter: blur(20px);
+      justify-content: center;
+      align-items: center;
+    }
+
+    .recording-overlay.active {
+      display: flex;
+    }
+
+    .recording-panel {
+      background: var(--surface);
+      border: 1px solid rgba(255,107,127,.3);
+      border-radius: 28px;
+      padding: 48px;
+      text-align: center;
+      max-width: 420px;
+      width: 90%;
+      box-shadow: 0 32px 80px rgba(0,0,0,.5);
+    }
+
+    .recording-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--bad);
+      margin: 0 auto 24px;
+      animation: pulse-dot 1.5s ease-in-out infinite;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255,107,127,.6); }
+      50% { box-shadow: 0 0 0 16px rgba(255,107,127,0); }
+    }
+
+    .recording-label {
+      font-size: 24px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      color: var(--bad);
+    }
+
+    .recording-timer {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 48px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 8px;
+    }
+
+    .recording-instruction {
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.7;
+      margin-bottom: 28px;
+      padding: 14px 18px;
+      background: rgba(255,107,127,.08);
+      border-radius: 14px;
+      border: 1px solid rgba(255,107,127,.15);
+    }
+
+    .recording-sample-count {
+      font-size: 14px;
+      color: var(--muted);
+      margin-bottom: 24px;
+    }
+
+    .recording-sample-count strong {
+      color: var(--good);
+      font-size: 20px;
+    }
+
+    .btn-recording-stop {
+      padding: 16px 40px;
+      border-radius: 16px;
+      border: none;
+      font-family: 'Inter', sans-serif;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      background: linear-gradient(135deg, rgba(255,107,127,.9), rgba(240,80,100,.8));
+      color: #fff;
+      box-shadow: 0 12px 40px rgba(255,107,127,.3);
+      transition: all .2s ease;
+    }
+
+    .btn-recording-stop:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 16px 48px rgba(255,107,127,.4);
+    }
+
+    /* Footer */
+    footer {
+      margin-top: 32px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255,255,255,.25);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin .6s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @media (max-width: 640px) {
+      .mode-grid { grid-template-columns: 1fr; }
+      .summary-bar { grid-template-columns: repeat(2, 1fr); }
+      .recording-panel { padding: 32px 24px; }
+      .recording-timer { font-size: 36px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="page-header">
+      <div class="brand">
+        <div class="brand-icon">
+          <span style="font-size: 24px;">&#127919;</span>
+        </div>
+        <div class="brand-title">
+          <h1>EEG Calibration</h1>
+          <p>Record labeled data to train the emotion model</p>
+        </div>
+      </div>
+      <a href="/dashboard" class="back-btn">&#8592; Back to Dashboard</a>
+    </div>
+
+    <div class="summary-bar" id="summary-bar"></div>
+    <div id="tiers-container"></div>
+
+    <footer>
+      <span>NeuroSense Calibration</span>
+      <span id="footer-status">Loading...</span>
+    </footer>
+  </div>
+
+  <!-- Recording Overlay -->
+  <div class="recording-overlay" id="recording-overlay">
+    <div class="recording-panel">
+      <div class="recording-dot"></div>
+      <div class="recording-label" id="rec-label">Recording...</div>
+      <div class="recording-timer" id="rec-timer">00:00</div>
+      <div class="recording-instruction" id="rec-instruction">Follow the instruction...</div>
+      <div class="recording-sample-count">Samples collected: <strong id="rec-count">0</strong></div>
+      <button class="btn-recording-stop" onclick="stopRecording()">Stop Recording</button>
+    </div>
+  </div>
+
+  <script>
+    const SERVER_URL = window.location.protocol === 'http:' || window.location.protocol === 'https:'
+      ? window.location.origin : 'http://localhost:8000';
+
+    let recordingInterval = null;
+    let currentRecording = null;
+    let pollInterval = null;
+
+    const TIERS = [
+      {
+        name: "Core States",
+        min_samples: 0,
+        modes: [
+          { label: "Relaxed", instruction: "Close your eyes. Breathe slowly.\nClear your mind. Think of nothing.", color: "#56d8ff", emoji: "&#128524;" },
+          { label: "Focused", instruction: "Solve mentally:\n  15 x 23 = ?\n  8 x 17 = ?\n  34 x 12 = ?\n  27 x 16 = ?\n\nKeep your mind sharp.", color: "#7d8bff", emoji: "&#127919;" }
+        ]
+      },
+      {
+        name: "Emotional States",
+        min_samples: 50,
+        modes: [
+          { label: "Positive", instruction: "Think of something that makes you genuinely happy.\nA memory, a person, an achievement.\nLet the good feeling spread.", color: "#f7b64c", emoji: "&#128522;" },
+          { label: "Negative", instruction: "Think of something mildly frustrating.\nAnnoying traffic, a rude comment, a small injustice.\nFeel the irritation.", color: "#ff6b7f", emoji: "&#128543;" }
+        ]
+      },
+      {
+        name: "Advanced States",
+        min_samples: 50,
+        modes: [
+          { label: "Calm", instruction: "Sit quietly. Focus on the present moment.\nNo thoughts, no expectations.\nJust being here, now.", color: "#48d8a4", emoji: "&#128571;" },
+          { label: "Stressed", instruction: "Think of a deadline approaching.\nSomething urgent you're behind on.\nFeel the pressure building.", color: "#ff6b7f", emoji: "&#128564;" }
+        ]
+      }
+    ];
+
+    // Auth check
+    fetch(`${SERVER_URL}/auth/status`, { credentials: 'same-origin' })
+      .then(r => r.json())
+      .then(data => {
+        if (!data.authenticated) window.location.href = '/login';
+      })
+      .catch(() => { window.location.href = '/login'; });
+
+    function logout() {
+      document.cookie = 'session_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+      fetch(`${SERVER_URL}/auth/logout`, { method: 'POST', credentials: 'same-origin' })
+        .then(() => { window.location.href = '/login'; })
+        .catch(() => { window.location.href = '/login'; });
+    }
+
+    async function fetchStatus() {
+      try {
+        const r = await fetch(`${SERVER_URL}/status`, { credentials: 'same-origin' });
+        const data = await r.json();
+        renderUI(data.sample_counts || {});
+        document.getElementById('footer-status').textContent = data.model_loaded ? 'Model loaded' : 'No model trained yet';
+      } catch (e) {
+        document.getElementById('footer-status').textContent = 'Server unreachable';
+      }
+    }
+
+    function getUnlockedModes(counts) {
+      const unlocked = [];
+      for (const tier of TIERS) {
+        if (tier.min_samples > 0) {
+          let allMet = true;
+          for (const m of unlocked) {
+            if ((counts[m.label] || 0) < tier.min_samples) { allMet = false; break; }
+          }
+          if (!allMet) break;
+        }
+        unlocked.push(...tier.modes);
+      }
+      return unlocked;
+    }
+
+    function renderUI(counts) {
+      const unlocked = getUnlockedModes(counts);
+      const total = Object.values(counts).reduce((s, v) => s + v, 0);
+      const modesRecorded = unlocked.filter(m => (counts[m.label] || 0) > 0).length;
+
+      // Summary
+      document.getElementById('summary-bar').innerHTML = `
+        <div class="summary-card"><div class="label">Total Samples</div><div class="value">${total}</div><div class="sub">collected</div></div>
+        <div class="summary-card"><div class="label">Modes Recorded</div><div class="value">${modesRecorded}/${unlocked.length}</div><div class="sub">of available</div></div>
+        <div class="summary-card"><div class="label">Status</div><div class="value" style="font-size:18px; color: ${total >= 200 ? 'var(--good)' : total >= 50 ? 'var(--warn)' : 'var(--bad)'}">${total >= 200 ? 'Ready' : total >= 50 ? 'Partial' : 'Need Data'}</div><div class="sub">${total >= 200 ? 'Can train model' : 'Collect more samples'}</div></div>
+      `;
+
+      // Tiers
+      let html = '';
+      for (const tier of TIERS) {
+        const tierModes = tier.modes;
+        const allUnlocked = tier.min_samples === 0 || tierModes.every(m => unlocked.includes(m));
+        const anyLocked = tierModes.some(m => !unlocked.includes(m));
+
+        html += `<div class="tier">
+          <div class="tier-header">
+            <span class="tier-title">${allUnlocked ? '&#128275;' : '&#128274;'} ${tier.name}</span>
+            <span class="tier-badge ${allUnlocked ? 'unlocked' : 'locked'}">${allUnlocked ? 'Unlocked' : 'Locked'}</span>
+            ${anyLocked && tier.min_samples > 0 ? `<span class="tier-unlock-info">Collect ${tier.min_samples}+ samples on each core mode to unlock</span>` : ''}
+          </div>
+          <div class="mode-grid">`;
+
+        for (const mode of tierModes) {
+          const isUnlocked = unlocked.includes(mode);
+          const count = counts[mode.label] || 0;
+          const maxShow = 200;
+          const pct = Math.min(100, (count / maxShow) * 100);
+          const isRecording = currentRecording === mode.label;
+
+          html += `
+            <div class="mode-card ${isUnlocked ? '' : 'locked'} ${isRecording ? 'recording' : ''}" id="card-${mode.label}">
+              <div class="mode-header">
+                <span class="mode-label" style="color:${mode.color}">${mode.emoji} ${mode.label}</span>
+                <span class="mode-count"><strong>${count}</strong> samples</span>
+              </div>
+              <div class="mode-instruction" style="border-left-color:${mode.color}">${mode.instruction.replace(/\n/g, '<br>')}</div>
+              <div class="progress-bar">
+                <div class="progress-fill" style="width:${pct}%; background:${mode.color}"></div>
+              </div>
+              <div class="mode-actions">
+                ${isRecording
+                  ? `<button class="btn btn-stop" onclick="stopRecording()">&#9632; Stop Recording</button>`
+                  : isUnlocked
+                    ? `<button class="btn btn-start" onclick="startRecording('${mode.label}', '${mode.instruction.replace(/'/g, "\\'").replace(/\n/g, '<br>')}')" ${currentRecording ? 'disabled' : ''}>&#9679; Record</button>`
+                    : `<button class="btn btn-start" disabled>&#128274; Locked</button>`
+                }
+              </div>
+            </div>`;
+        }
+
+        html += `</div></div>`;
+      }
+
+      document.getElementById('tiers-container').innerHTML = html;
+    }
+
+    async function startRecording(label, instruction) {
+      try {
+        await fetch(`${SERVER_URL}/set_label/${label}`, { method: 'POST', credentials: 'same-origin' });
+        currentRecording = label;
+
+        document.getElementById('rec-label').textContent = label;
+        document.getElementById('rec-instruction').innerHTML = instruction;
+        document.getElementById('rec-timer').textContent = '00:00';
+        document.getElementById('rec-count').textContent = '0';
+        document.getElementById('recording-overlay').classList.add('active');
+
+        let seconds = 0;
+        recordingInterval = setInterval(() => {
+          seconds++;
+          const m = String(Math.floor(seconds / 60)).padStart(2, '0');
+          const s = String(seconds % 60).padStart(2, '0');
+          document.getElementById('rec-timer').textContent = `${m}:${s}`;
+        }, 1000);
+
+        // Poll sample count during recording
+        pollInterval = setInterval(async () => {
+          try {
+            const r = await fetch(`${SERVER_URL}/status`, { credentials: 'same-origin' });
+            const data = await r.json();
+            const count = data.sample_counts?.[label] || 0;
+            document.getElementById('rec-count').textContent = count;
+          } catch (e) {}
+        }, 1000);
+
+        fetchStatus();
+      } catch (e) {
+        console.error('Failed to start recording:', e);
+      }
+    }
+
+    async function stopRecording() {
+      try {
+        await fetch(`${SERVER_URL}/set_label/unknown`, { method: 'POST', credentials: 'same-origin' });
+      } catch (e) {}
+
+      clearInterval(recordingInterval);
+      clearInterval(pollInterval);
+      currentRecording = null;
+      recordingInterval = null;
+      pollInterval = null;
+
+      document.getElementById('recording-overlay').classList.remove('active');
+      fetchStatus();
+    }
+
+    // Initial load + refresh every 2s
+    fetchStatus();
+    setInterval(fetchStatus, 2000);
+
+    // Keyboard shortcut: Escape to stop recording
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && currentRecording) stopRecording();
+    });
+  </script>
+</body>
+</html>

@@ -135,6 +135,24 @@
       font-weight: 600;
     }
 
+    .logout-btn {
+      padding: 8px 16px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,107,127,.3);
+      background: rgba(255,107,127,.1);
+      color: #ff6b7f;
+      font-family: 'Inter', sans-serif;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .2s ease;
+    }
+
+    .logout-btn:hover {
+      background: rgba(255,107,127,.2);
+      border-color: rgba(255,107,127,.5);
+    }
+
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -619,6 +637,7 @@
       <div class="status-summary">
         <div class="pill"><span id="status-icon">○</span> <strong id="status-label">Offline</strong></div>
         <div class="pill">Updated <span id="last-update">--:--:--</span></div>
+        <button class="logout-btn" onclick="logout()">Logout</button>
       </div>
     </div>
 
@@ -794,6 +813,7 @@
               <button onclick="setLabel('Relaxed')" style="padding: 10px; background: rgba(72,216,164,0.15); border: 1px solid rgba(72,216,164,0.4); border-radius: 12px; color: #48d8a4; cursor: pointer; font-weight: 500; font-size: 13px;">Relaxed</button>
               <button onclick="setLabel('Focused')" style="padding: 10px; background: rgba(86,216,255,0.15); border: 1px solid rgba(86,216,255,0.4); border-radius: 12px; color: #56d8ff; cursor: pointer; font-weight: 500; font-size: 13px;">Focused</button>
             </div>
+            <button onclick="openCalibrateTab()" style="padding: 12px 16px; background: rgba(86,216,255,0.15); border: 1px solid rgba(86,216,255,0.4); border-radius: 12px; color: #56d8ff; cursor: pointer; font-weight: 600; font-size: 13px; width: 100%; transition: all 0.25s ease;" onmouseover="this.style.background='rgba(86,216,255,0.25)'" onmouseout="this.style.background='rgba(86,216,255,0.15)'">Calibrate</button>
             <div style="padding: 10px; background: rgba(255,255,255,0.05); border-radius: 12px; border: 1px solid rgba(255,255,255,0.08);">
               <div style="font-size: 11px; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; letter-spacing: 0.8px;">Sample Counts</div>
               <div style="display: grid; gap: 6px; font-size: 13px;">
@@ -814,8 +834,31 @@
 
 
   <script>
-    const SERVER_URL = window.location.origin !== 'null' ? window.location.origin : 'http://localhost:8000';
+    // Detect server URL - if file:// protocol, default to localhost:8000
+    let SERVER_URL = 'http://localhost:8000';
+    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+      SERVER_URL = window.location.origin;
+    }
     const POLL_INTERVAL = 1000;
+
+    // Auth check - must be first thing that runs
+    fetch(`${SERVER_URL}/auth/status`, { credentials: 'same-origin' })
+      .then(r => r.json())
+      .then(data => {
+        if (!data.authenticated) {
+          window.location.href = '/login';
+        }
+      })
+      .catch(() => {
+        window.location.href = '/login';
+      });
+
+    function logout() {
+      document.cookie = 'session_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+      fetch(`${SERVER_URL}/auth/logout`, { method: 'POST', credentials: 'same-origin' })
+        .then(() => { window.location.href = '/login'; })
+        .catch(() => { window.location.href = '/login'; });
+    }
 
     const canvas = document.getElementById('waveform-canvas');
     const ctx = canvas.getContext('2d');
@@ -931,7 +974,36 @@
     };
 
     function updateMetrics(data) {
-      const { features, emotion, confidence, quality, samples } = data;
+      const { features, emotion, confidence, quality, samples, connected } = data;
+
+      // ESP32 disconnected — no fresh data from device
+      if (connected === false) {
+        setText('status-label', 'No Device');
+        const statusIcon = document.getElementById('status-icon');
+        if (statusIcon) statusIcon.textContent = '○';
+        setText('kpi-signal', 'No Device');
+        setText('kpi-model', 'Idle');
+        setText('footer-status', 'ESP32 not connected — waiting for data');
+        setText('kpi-quality', 'Unknown');
+        setText('emotion-emoji', '🧠');
+        setText('emotion-name', 'No Device');
+        setText('emotion-detail', 'ESP32 is not sending data. Reconnect device or check WiFi.');
+        setText('emotion-confidence', '0%');
+        setText('kpi-confidence', '0%');
+        setText('last-update', new Date().toLocaleTimeString('en-IN', { hour12: false }));
+        // Clear the waveform
+        waveData = [];
+        setText('meta-min', 'Min --');
+        setText('meta-max', 'Max --');
+        setText('meta-std', 'Std --');
+        // Clear frequency band displays
+        ['delta', 'theta', 'alpha', 'beta', 'gamma'].forEach(name => {
+          setText(`${name}-val`, '0%');
+          const bar = document.getElementById(`${name}-bar`);
+          if (bar) bar.style.width = '0%';
+        });
+        return;
+      }
 
       setText('status-label', 'Connected');
       const statusIcon = document.getElementById('status-icon');
@@ -967,22 +1039,35 @@
         setText('quality-clip', `${quality.clipping || 0}`);
       }
 
-      const emotionKey = emotion || 'unknown';
-      const current = EMOTIONS[emotionKey] || EMOTIONS.unknown;
-      setText('emotion-emoji', current.emoji);
-      setText('emotion-name', current.label);
-      setText('emotion-detail', current.desc);
-      setText('emotion-confidence', `${confidence || 0}%`);
-      setText('kpi-confidence', `${confidence || 0}%`);
+      // Only show emotion prediction if signal quality is good
+      if (quality && quality.quality !== 'bad') {
+        const emotionKey = emotion || 'unknown';
+        const current = EMOTIONS[emotionKey] || EMOTIONS.unknown;
+        setText('emotion-emoji', current.emoji);
+        setText('emotion-name', current.label);
+        setText('emotion-detail', current.desc);
+        setText('emotion-confidence', `${confidence || 0}%`);
+        setText('kpi-confidence', `${confidence || 0}%`);
+      } else {
+        // Show signal quality issue
+        setText('emotion-emoji', '⚠️');
+        setText('emotion-name', 'Signal Poor');
+        setText('emotion-detail', 'Signal quality is bad. Check electrode connection and placement.');
+        setText('emotion-confidence', '0%');
+        setText('kpi-confidence', '0%');
+      }
 
       const historyList = document.getElementById('history-list');
       if (historyList) {
         historyList.innerHTML = '';
         if (data.history && data.history.length) {
-          data.history.slice(0, 6).forEach(entry => {
+          data.history.slice(0, 6).forEach((entry, idx) => {
             const item = document.createElement('div');
             item.className = 'history-item';
-            item.innerHTML = `<span class="history-label"><span class="history-badge" style="background:${entry.color}"></span>${entry.title}</span><span class="history-meta">${entry.time}</span>`;
+            const emotionEmoji = EMOTIONS[entry.emotion]?.emoji || '🧠';
+            const emotionLabel = EMOTIONS[entry.emotion]?.label || entry.emotion;
+            const timestamp = new Date(entry.timestamp).toLocaleTimeString('en-IN', { hour12: false });
+            item.innerHTML = `<span class="history-label"><span class="history-badge"></span>${emotionEmoji} ${emotionLabel}</span><span class="history-meta">${timestamp}</span>`;
             historyList.appendChild(item);
           });
         } else {
@@ -992,22 +1077,35 @@
     }
 
     function fetchLatest() {
-      fetch(`${SERVER_URL}/latest`, { signal: AbortSignal.timeout(2000) })
+      fetch(`${SERVER_URL}/latest`, { signal: AbortSignal.timeout(2000), credentials: 'same-origin' })
         .then(res => res.ok ? res.json() : Promise.reject(res))
         .then(data => {
           updateMetrics(data);
         })
         .catch(() => {
-          setText('status-label', 'Disconnected');
+          setText('status-label', 'Server Offline');
           const statusIcon = document.getElementById('status-icon');
           if (statusIcon) statusIcon.textContent = '○';
           setText('kpi-signal', 'Offline');
           setText('kpi-model', 'Idle');
           setText('footer-status', 'Unable to reach server');
           setText('kpi-quality', 'Unknown');
-          setText('emotion-name', 'Waiting');
+          setText('emotion-emoji', '🧠');
+          setText('emotion-name', 'Server Offline');
+          setText('emotion-detail', 'Cannot reach the server. Check if server is running.');
           setText('emotion-confidence', '0%');
+          setText('kpi-confidence', '0%');
           setText('last-update', new Date().toLocaleTimeString('en-IN', { hour12: false }));
+          // Clear the waveform
+          waveData = [];
+          setText('meta-min', 'Min --');
+          setText('meta-max', 'Max --');
+          setText('meta-std', 'Std --');
+          ['delta', 'theta', 'alpha', 'beta', 'gamma'].forEach(name => {
+            setText(`${name}-val`, '0%');
+            const bar = document.getElementById(`${name}-bar`);
+            if (bar) bar.style.width = '0%';
+          });
         });
     }
 
@@ -1016,7 +1114,7 @@
 
     async function setLabel(label) {
       try {
-        const response = await fetch(`${SERVER_URL}/set_label/${label}`);
+        const response = await fetch(`${SERVER_URL}/set_label/${label}`, { credentials: 'same-origin' });
         if (response.ok) {
           document.getElementById('current-label').textContent = label;
           console.log(`Label set to: ${label}`);
@@ -1029,7 +1127,7 @@
 
     async function fetchStatus() {
       try {
-        const response = await fetch(`${SERVER_URL}/status`);
+        const response = await fetch(`${SERVER_URL}/status`, { credentials: 'same-origin' });
         const data = await response.json();
         
         // Update current label
@@ -1047,6 +1145,11 @@
     // Fetch status initially and then every 2 seconds
     fetchStatus();
     setInterval(fetchStatus, 2000);
+
+    // Function to open calibration tab
+    function openCalibrateTab() {
+      window.location.href = '/calibrate';
+    }
   </script>
 </body>
 </html>

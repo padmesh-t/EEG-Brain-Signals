@@ -1,0 +1,8 @@
+{
+  "alpha_power": 23.0,
+  "beta_power": 44.7,
+  "tolerance": 0.30,
+  "recorded_at": null,
+  "user": "default",
+  "note": "Run record_baseline.py to generate your personal baseline"
+}
