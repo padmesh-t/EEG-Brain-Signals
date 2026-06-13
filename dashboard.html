@@ -1064,14 +1064,48 @@
           data.history.slice(0, 6).forEach((entry, idx) => {
             const item = document.createElement('div');
             item.className = 'history-item';
-            const emotionEmoji = EMOTIONS[entry.emotion]?.emoji || '🧠';
-            const emotionLabel = EMOTIONS[entry.emotion]?.label || entry.emotion;
-            const timestamp = new Date(entry.timestamp).toLocaleTimeString('en-IN', { hour12: false });
-            item.innerHTML = `<span class="history-label"><span class="history-badge"></span>${emotionEmoji} ${emotionLabel}</span><span class="history-meta">${timestamp}</span>`;
+
+            const labelSpan = document.createElement('span');
+            labelSpan.className = 'history-label';
+
+            const badge = document.createElement('span');
+            badge.className = 'history-badge';
+            labelSpan.appendChild(badge);
+
+            const emoji = document.createTextNode(EMOTIONS[entry.emotion]?.emoji || '🧠');
+            labelSpan.appendChild(emoji);
+
+            const space = document.createTextNode(' ');
+            labelSpan.appendChild(space);
+
+            const labelText = document.createTextNode(EMOTIONS[entry.emotion]?.label || 'Unknown');
+            labelSpan.appendChild(labelText);
+
+            item.appendChild(labelSpan);
+
+            const metaSpan = document.createElement('span');
+            metaSpan.className = 'history-meta';
+            const ts = new Date(entry.timestamp);
+            metaSpan.textContent = isNaN(ts) ? '--' : ts.toLocaleTimeString('en-IN', { hour12: false });
+            item.appendChild(metaSpan);
+
             historyList.appendChild(item);
           });
         } else {
-          historyList.innerHTML = `<div class="history-item"><span class="history-label"><span class="history-badge"></span>No activity yet</span><span class="history-meta">--</span></div>`;
+          const emptyItem = document.createElement('div');
+          emptyItem.className = 'history-item';
+          const emptyLabel = document.createElement('span');
+          emptyLabel.className = 'history-label';
+          const emptyBadge = document.createElement('span');
+          emptyBadge.className = 'history-badge';
+          emptyLabel.appendChild(emptyBadge);
+          emptyLabel.appendChild(document.createTextNode('No activity yet'));
+          emptyItem.appendChild(emptyLabel);
+          const emptyMeta = document.createElement('span');
+          emptyMeta.className = 'history-meta';
+          emptyMeta.textContent = '--';
+          emptyItem.appendChild(emptyMeta);
+          historyList.appendChild(emptyItem);
         }
       }
     }
