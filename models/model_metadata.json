@@ -1,5 +1,5 @@
 {
-  "model_name": "Random Forest",
+  "model_name": "Gradient Boosting",
   "features": [
     "alpha",
     "beta",
@@ -19,14 +19,14 @@
     "high_freq_power",
     "low_freq_power"
   ],
-  "cv_accuracy": 0.816,
-  "cv_std": 0.0212,
-  "train_test_gap": 0.0878,
-  "train_samples": 1788,
-  "test_samples": 447,
+  "cv_accuracy": 0.7807,
+  "cv_std": 0.0167,
+  "train_test_gap": 0.1247,
+  "train_samples": 1988,
+  "test_samples": 497,
   "classes": [
     "Focused",
     "Relaxed"
   ],
-  "trained_at": "2026-06-11T14:39:38.190530"
+  "trained_at": "2026-06-15T12:14:25.759999"
 }

@@ -63,7 +63,6 @@ if not API_KEY:
     logger.warning("NEUROSENSE_API_KEY not set — /data endpoint auth disabled (dev mode)")
 
 BASELINE_FILE = os.path.join("brain-auth", "baseline.json")
-AUTH_FS = 250.0
 AUTH_COLLECTION_SECONDS = 10
 AUTH_MIN_SAMPLES = 100
 
@@ -320,13 +319,13 @@ def process_auth_signal(samples: list) -> dict:
     data = np.array(samples, dtype=float)
     data -= np.mean(data)
 
-    b_notch, a_notch = iirnotch(50.0, 30.0, AUTH_FS)
+    b_notch, a_notch = iirnotch(50.0, 30.0, SAMPLING_RATE)
     signal_notched = filtfilt(b_notch, a_notch, data)
 
-    b_band, a_band = butter(4, [4.0 / (0.5 * AUTH_FS), 50.0 / (0.5 * AUTH_FS)], btype='band')
+    b_band, a_band = butter(4, [4.0 / (0.5 * SAMPLING_RATE), 50.0 / (0.5 * SAMPLING_RATE)], btype='band')
     clean_signal = filtfilt(b_band, a_band, signal_notched)
 
-    frequencies, psd = welch(clean_signal, AUTH_FS, nperseg=min(int(AUTH_FS * 2), len(clean_signal)))
+    frequencies, psd = welch(clean_signal, SAMPLING_RATE, nperseg=min(int(SAMPLING_RATE * 2), len(clean_signal)))
 
     alpha_idx = np.logical_and(frequencies >= 8, frequencies <= 12)
     beta_idx = np.logical_and(frequencies >= 13, frequencies <= 30)
@@ -720,3 +719,43 @@ async def status():
         "sample_counts": sample_counts,
         "model_loaded": load_model()[0] is not None,
     }
+
+
+@app.post("/train")
+async def train_endpoint(request: Request):
+    token = request.cookies.get("session_token")
+    if not is_authenticated(token):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    sample_counts = {}
+    if os.path.exists(CSV_FILE):
+        try:
+            with open(CSV_FILE, "r") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    lbl = row.get("emotion_label", "unknown")
+                    sample_counts[lbl] = sample_counts.get(lbl, 0) + 1
+        except IOError as e:
+            logger.error(f"Failed to read CSV for train check: {e}")
+
+    total = sum(v for k, v in sample_counts.items() if k != "unknown")
+    if total < 50:
+        return {"success": False, "error": f"Not enough data. Found {total} samples, need at least 50."}
+
+    logger.info(f"Training started — {total} samples")
+    try:
+        import train
+        result = train.train_model()
+
+        global _cached_model
+        _cached_model = None
+
+        if result["success"]:
+            logger.info(f"Training complete — best: {result['best_model']}, accuracy: {result['accuracy']:.2%}")
+        else:
+            logger.warning(f"Training failed: {result.get('error', 'unknown')}")
+
+        return result
+    except Exception as e:
+        logger.error(f"Training error: {e}", exc_info=True)
+        return {"success": False, "error": str(e)}

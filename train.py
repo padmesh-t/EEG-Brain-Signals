@@ -22,7 +22,6 @@ ALL_FEATURES = BASE_FEATURES + ENGINEERED_FEATURES
 
 MODEL_DIR = "models"
 DATA_DIR = "data"
-SYNTHETIC_FILE = "synthetic_eeg.csv"
 
 
 def engineer_features(df):
@@ -34,23 +33,6 @@ def engineer_features(df):
     return df
 
 
-def load_synthetic_data():
-    if not os.path.exists(SYNTHETIC_FILE):
-        print("Generating synthetic data...")
-        from synthetic_data import generate_synthetic_data
-        df = generate_synthetic_data(n_per_class=1500)
-        df.to_csv(SYNTHETIC_FILE, index=False)
-    else:
-        df = pd.read_csv(SYNTHETIC_FILE)
-
-    for col in BASE_FEATURES:
-        if col not in df.columns:
-            df[col] = 0.0
-    if "emotion" not in df.columns:
-        df["emotion"] = "unknown"
-    return engineer_features(df)
-
-
 def load_personal_data():
     personal_files = [
         os.path.join(DATA_DIR, f)
@@ -59,12 +41,10 @@ def load_personal_data():
     ] if os.path.exists(DATA_DIR) else []
 
     if not personal_files:
-        print("No personal data found. Using synthetic only.")
         return pd.DataFrame()
 
     dfs = []
     for fp in personal_files:
-        print(f"Loading: {fp}")
         df = pd.read_csv(fp)
         dfs.append(df)
 
@@ -86,31 +66,7 @@ def load_personal_data():
         if col not in combined.columns:
             combined[col] = 0.0
 
-    print(f"Personal samples: {len(combined)}")
-    print(combined["emotion"].value_counts().to_string())
     return engineer_features(combined)
-
-
-KAGGLE_FILE = "kaggle_eeg.csv"
-
-
-def load_kaggle_data():
-    if not os.path.exists(KAGGLE_FILE):
-        print("Kaggle dataset not found. Run 'python load_kaggle.py' first.")
-        return pd.DataFrame()
-
-    df = pd.read_csv(KAGGLE_FILE)
-
-    for col in BASE_FEATURES:
-        if col not in df.columns:
-            df[col] = 0.0
-
-    valid_emotions = ["Positive", "Negative", "Relaxed", "Focused"]
-    df = df[df["emotion"].isin(valid_emotions)]
-
-    print(f"Kaggle samples: {len(df)}")
-    print(df["emotion"].value_counts().to_string())
-    return engineer_features(df)
 
 
 def train_and_evaluate(X_train, X_test, y_train, y_test, model, name, class_names=None):
@@ -121,60 +77,40 @@ def train_and_evaluate(X_train, X_test, y_train, y_test, model, name, class_name
 
     cv_scores = cross_val_score(model, X_train, y_train, cv=5)
 
-    print(f"\n{'='*50}")
-    print(f"  Model: {name}")
-    print(f"{'='*50}")
-    print(f"  Train Accuracy:       {train_acc:.2%}")
-    print(f"  Test Accuracy:        {test_acc:.2%}")
-    print(f"  CV Accuracy:          {cv_scores.mean():.2%} (+/- {cv_scores.std():.2%})")
-
     gap = train_acc - test_acc
-    if gap > 0.10:
-        print(f"  WARNING: Overfitting detected (gap: {gap:.2%})")
-    elif gap < 0.03:
-        print(f"  Good generalization (gap: {gap:.2%})")
-
-    if test_acc > 0.95:
-        print(f"  NOTE: High accuracy may indicate overfitting to synthetic patterns.")
 
     y_pred = model.predict(X_test)
-    print(f"\n  Classification Report:")
-    print(classification_report(y_test, y_pred, zero_division=0, target_names=class_names))
+    report = classification_report(y_test, y_pred, zero_division=0, target_names=class_names, output_dict=True)
 
     return {
         "name": name,
-        "train_acc": train_acc,
-        "test_acc": test_acc,
-        "cv_mean": cv_scores.mean(),
-        "cv_std": cv_scores.std(),
-        "gap": gap,
+        "train_acc": round(train_acc, 4),
+        "test_acc": round(test_acc, 4),
+        "cv_mean": round(cv_scores.mean(), 4),
+        "cv_std": round(cv_scores.std(), 4),
+        "gap": round(gap, 4),
         "model": model,
+        "report": report,
     }
 
 
-def main():
-    print("Loading data...")
+def train_model():
+    """Train models on personal EEG data. Returns structured result dict."""
     df_personal = load_personal_data()
 
-    dfs = []
-    if not df_personal.empty:
-        dfs.append(df_personal)
-    else:
-        print("No personal data — falling back to synthetic data.")
-        dfs.append(load_synthetic_data())
+    if df_personal.empty:
+        return {
+            "success": False,
+            "error": "No training data found. Collect samples first using the calibration page.",
+        }
 
-    df_kaggle = load_kaggle_data()
-    if not df_kaggle.empty:
-        df_kaggle_filtered = df_kaggle[df_kaggle["emotion"] == "Relaxed"]
-        if not df_kaggle_filtered.empty:
-            dfs.append(df_kaggle_filtered)
-            print(f"Added Kaggle Relaxed data: {len(df_kaggle_filtered)} samples")
+    df_combined = df_personal[df_personal["emotion"].isin(["Relaxed", "Focused"])]
 
-    df_combined = pd.concat(dfs, ignore_index=True)
-    df_combined = df_combined[df_combined["emotion"].isin(["Relaxed", "Focused"])]
-
-    print(f"\nTotal samples: {len(df_combined)}")
-    print(f"Features: {ALL_FEATURES}")
+    if len(df_combined) < 10:
+        return {
+            "success": False,
+            "error": f"Not enough data. Found {len(df_combined)} samples, need at least 10.",
+        }
 
     X = df_combined[ALL_FEATURES]
     y = df_combined["emotion"]
@@ -182,8 +118,6 @@ def main():
     le = LabelEncoder()
     y_encoded = le.fit_transform(y)
     class_names = le.classes_.tolist()
-
-    print(f"Classes: {class_names}")
 
     X_train, X_test, y_train, y_test = train_test_split(
         X, y_encoded, test_size=0.2, random_state=42, stratify=y_encoded
@@ -237,28 +171,21 @@ def main():
         results.append(result)
 
     best = max(results, key=lambda r: r["cv_mean"])
-    print(f"\n{'='*50}")
-    print(f"  BEST MODEL: {best['name']}")
-    print(f"  CV Accuracy: {best['cv_mean']:.2%}")
-    print(f"  Train-Test Gap: {best['gap']:.2%}")
-    print(f"{'='*50}")
 
     os.makedirs(MODEL_DIR, exist_ok=True)
     model_path = os.path.join(MODEL_DIR, "emotion_model.pkl")
     joblib.dump(best["model"], model_path)
-    print(f"\nModel saved to: {model_path}")
 
     le_path = os.path.join(MODEL_DIR, "label_encoder.pkl")
     joblib.dump(le, le_path)
-    print(f"Label encoder saved to: {le_path}")
 
     metadata = {
         "model_name": best["name"],
         "features": ALL_FEATURES,
         "engineered_features": ENGINEERED_FEATURES,
-        "cv_accuracy": round(best["cv_mean"], 4),
-        "cv_std": round(best["cv_std"], 4),
-        "train_test_gap": round(best["gap"], 4),
+        "cv_accuracy": best["cv_mean"],
+        "cv_std": best["cv_std"],
+        "train_test_gap": best["gap"],
         "train_samples": len(X_train),
         "test_samples": len(X_test),
         "classes": class_names,
@@ -267,7 +194,38 @@ def main():
     meta_path = os.path.join(MODEL_DIR, "model_metadata.json")
     with open(meta_path, "w") as f:
         json.dump(metadata, f, indent=2)
-    print(f"Metadata saved to: {meta_path}")
+
+    return {
+        "success": True,
+        "best_model": best["name"],
+        "accuracy": best["cv_mean"],
+        "cv_std": best["cv_std"],
+        "train_samples": len(X_train),
+        "test_samples": len(X_test),
+        "classes": class_names,
+        "models_compared": [
+            {"name": r["name"], "accuracy": r["cv_mean"], "cv_std": r["cv_std"]}
+            for r in results
+        ],
+        "saved_to": model_path,
+    }
+
+
+def main():
+    result = train_model()
+    if result["success"]:
+        print(f"\n{'='*50}")
+        print(f"  BEST MODEL: {result['best_model']}")
+        print(f"  CV Accuracy: {result['accuracy']:.2%}")
+        print(f"  Samples: {result['train_samples']} train + {result['test_samples']} test")
+        print(f"  Classes: {result['classes']}")
+        print(f"{'='*50}")
+        print(f"\n  All models:")
+        for m in result["models_compared"]:
+            print(f"    {m['name']}: {m['accuracy']:.2%} (+/- {m['cv_std']:.2%})")
+        print(f"\n  Saved to: {result['saved_to']}")
+    else:
+        print(f"\n  Error: {result['error']}")
 
 
 if __name__ == "__main__":
