@@ -1,7 +1,7 @@
 from dotenv import load_dotenv
 load_dotenv()
 
-from fastapi import FastAPI, Request, Response, HTTPException, Header
+from fastapi import FastAPI, Request, Response, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
@@ -14,11 +14,11 @@ import json
 import secrets
 import time
 import logging
-import hashlib
 from datetime import datetime, timedelta
 from collections import defaultdict
-from scipy.signal import iirnotch, butter, filtfilt, welch
-from scipy.integrate import simpson
+from scipy.signal import welch
+import bcrypt
+import aiomysql
 
 # ── Logging ────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -30,8 +30,8 @@ logger = logging.getLogger("neurosense")
 
 app = FastAPI(
     title="NeuroSense EEG",
-    description="Brain-computer interface with emotion recognition and brain-auth",
-    version="1.0.0",
+    description="Brain-computer interface with emotion recognition and voice assistant",
+    version="2.0.0",
 )
 
 # ── CORS ───────────────────────────────────────────────────────────
@@ -53,26 +53,9 @@ MODEL_DIR = "models"
 CSV_FILE = os.path.join(DATA_DIR, "personal_eeg_data.csv")
 VALID_LABELS = ["Relaxed", "Focused", "unknown"]
 
-# Auth Configuration
-MASTER_KEY = os.environ.get("NEUROSENSE_MASTER_KEY", "")
-if not MASTER_KEY:
-    logger.warning("NEUROSENSE_MASTER_KEY not set — master key auth disabled")
-
-API_KEY = os.environ.get("NEUROSENSE_API_KEY", "")
-if not API_KEY:
-    logger.warning("NEUROSENSE_API_KEY not set — /data endpoint auth disabled (dev mode)")
-
-BASELINE_FILE = os.path.join("brain-auth", "baseline.json")
-AUTH_COLLECTION_SECONDS = 10
-AUTH_MIN_SAMPLES = 100
-
 # Session Configuration
 SESSION_TTL_HOURS = int(os.environ.get("SESSION_TTL_HOURS", "1"))
 MAX_SESSIONS = 100
-
-# Rate Limiting
-RATE_LIMIT_WINDOW = 60  # seconds
-RATE_LIMIT_MAX_ATTEMPTS = 5
 
 # Signal Quality Thresholds
 FLAT_SIGNAL_STD_THRESHOLD = 5
@@ -116,30 +99,56 @@ latest_data = {
 
 # Auth State
 sessions = {}
-auth_collecting = False
-auth_samples_buffer = []
 
 # Rate Limit State: {ip: [(timestamp, ...)]}
 rate_limit_store = defaultdict(list)
+
+# MySQL Pool
+mysql_pool = None
+
+# Assistant Configuration
+assistant_provider = "ollama"
+OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
 
 
+# ── MySQL Initialization ──────────────────────────────────────────
+@app.on_event("startup")
+async def startup():
+    global mysql_pool
+    try:
+        mysql_pool = await aiomysql.create_pool(
+            host=os.environ.get("MYSQL_HOST", "localhost"),
+            port=int(os.environ.get("MYSQL_PORT", 3306)),
+            user=os.environ.get("MYSQL_USER", "root"),
+            password=os.environ.get("MYSQL_PASSWORD", ""),
+            db=os.environ.get("MYSQL_DATABASE", "neurosense"),
+            autocommit=True,
+            minsize=1,
+            maxsize=5,
+        )
+        logger.info("MySQL connection pool created")
+    except Exception as e:
+        logger.error(f"Failed to connect to MySQL: {e}")
+        logger.warning("Auth will not work without MySQL")
+
+
 # ── Rate Limiting ──────────────────────────────────────────────────
 def check_rate_limit(ip: str) -> bool:
-    """Return True if request is allowed, False if rate limited."""
     now = time.time()
-    cutoff = now - RATE_LIMIT_WINDOW
+    cutoff = now - 60
     rate_limit_store[ip] = [t for t in rate_limit_store[ip] if t > cutoff]
-    if len(rate_limit_store[ip]) >= RATE_LIMIT_MAX_ATTEMPTS:
+    if len(rate_limit_store[ip]) >= 5:
         return False
     rate_limit_store[ip].append(now)
     return True
 
 
 # ── Session Management ────────────────────────────────────────────
-def create_session(method: str = "brain") -> str:
+def create_session(method: str = "login") -> str:
     if len(sessions) >= MAX_SESSIONS:
         oldest_token = min(sessions, key=lambda t: sessions[t].get("created_at", ""))
         del sessions[oldest_token]
@@ -173,7 +182,6 @@ def is_authenticated(token: str) -> bool:
 
 
 def cleanup_expired_sessions():
-    """Remove all expired sessions."""
     now = datetime.now()
     expired = [
         t for t, s in sessions.items()
@@ -303,153 +311,96 @@ def load_model():
     return None, None
 
 
-# ── Auth Helpers ──────────────────────────────────────────────────
-def load_baseline() -> Optional[dict]:
-    if os.path.exists(BASELINE_FILE):
-        try:
-            with open(BASELINE_FILE, "r") as f:
-                return json.load(f)
-        except (json.JSONDecodeError, IOError) as e:
-            logger.error(f"Failed to load baseline: {e}")
-            return None
-    return None
-
-
-def process_auth_signal(samples: list) -> dict:
-    data = np.array(samples, dtype=float)
-    data -= np.mean(data)
-
-    b_notch, a_notch = iirnotch(50.0, 30.0, SAMPLING_RATE)
-    signal_notched = filtfilt(b_notch, a_notch, data)
-
-    b_band, a_band = butter(4, [4.0 / (0.5 * SAMPLING_RATE), 50.0 / (0.5 * SAMPLING_RATE)], btype='band')
-    clean_signal = filtfilt(b_band, a_band, signal_notched)
-
-    frequencies, psd = welch(clean_signal, SAMPLING_RATE, nperseg=min(int(SAMPLING_RATE * 2), len(clean_signal)))
-
-    alpha_idx = np.logical_and(frequencies >= 8, frequencies <= 12)
-    beta_idx = np.logical_and(frequencies >= 13, frequencies <= 30)
-
-    alpha_power = float(simpson(y=psd[alpha_idx], x=frequencies[alpha_idx])) if alpha_idx.any() else 0.0
-    beta_power = float(simpson(y=psd[beta_idx], x=frequencies[beta_idx])) if beta_idx.any() else 0.0
-
-    return {"alpha_power": alpha_power, "beta_power": beta_power}
-
-
-def check_auth(data: dict) -> dict:
-    baseline = load_baseline()
-    if baseline is None:
-        return {"success": False, "error": "No baseline recorded. Run record_baseline.py first."}
-
-    alpha_baseline = baseline["alpha_power"]
-    beta_baseline = baseline["beta_power"]
-    alpha_diff = abs(data["alpha_power"] - alpha_baseline) / (alpha_baseline + 1e-9)
-    beta_diff = abs(data["beta_power"] - beta_baseline) / (beta_baseline + 1e-9)
-    tolerance = baseline.get("tolerance", 0.30)
-
-    granted = alpha_diff <= tolerance and beta_diff <= tolerance
-
-    return {
-        "success": granted,
-        "alpha_power": round(data["alpha_power"], 2),
-        "beta_power": round(data["beta_power"], 2),
-        "alpha_baseline": alpha_baseline,
-        "beta_baseline": beta_baseline,
-        "alpha_diff": round(alpha_diff * 100, 1),
-        "beta_diff": round(beta_diff * 100, 1),
-        "tolerance": tolerance,
-    }
-
-
-# ── API Key Validation ────────────────────────────────────────────
-def verify_api_key(x_api_key: Optional[str]) -> bool:
-    """Validate API key for /data endpoint. Returns True if valid or if no key configured."""
-    if not API_KEY:
-        return True  # Dev mode — no auth required
-    return x_api_key == API_KEY
-
-
 # ── Auth API Endpoints ───────────────────────────────────────────
-@app.post("/auth/start")
-async def auth_start():
-    global auth_collecting, auth_samples_buffer
-    auth_samples_buffer = []
-    auth_collecting = True
-    logger.info("Brain auth collection started")
-    return {"status": "collecting", "duration": AUTH_COLLECTION_SECONDS}
-
-
-@app.post("/auth/verify")
-async def auth_verify():
-    global auth_collecting, auth_samples_buffer
-    auth_collecting = False
-
-    if len(auth_samples_buffer) < AUTH_MIN_SAMPLES:
-        return {"success": False, "error": "Not enough data collected. Ensure ESP32 is sending data."}
-
-    result = check_auth(process_auth_signal(auth_samples_buffer))
-
-    if result["success"]:
-        token = create_session("brain")
-        logger.info("Brain auth succeeded")
-        response = Response(
-            content=json.dumps({"success": True, "token": token}),
-            media_type="application/json",
-        )
-        response.set_cookie(
-            "session_token", token,
-            path="/",
-            httponly=True,
-            samesite="strict",
-            max_age=SESSION_TTL_HOURS * 3600,
-        )
-        auth_samples_buffer = []
-        return response
-    else:
-        logger.warning("Brain auth failed")
-
-    auth_samples_buffer = []
-    return result
-
-
-@app.post("/auth/master-key")
-async def auth_master_key(request: Request):
-    client_ip = request.client.host if request.client else "unknown"
-
-    if not MASTER_KEY:
-        return {"success": False, "error": "Master key authentication is not configured"}
-
-    if not check_rate_limit(client_ip):
-        logger.warning(f"Rate limited master key attempt from {client_ip}")
-        raise HTTPException(status_code=429, detail="Too many attempts. Try again later.")
-
+@app.post("/auth/signup")
+async def auth_signup(request: Request):
     try:
         body = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid request body")
 
-    key = body.get("key", "")
-    if not key:
-        return {"success": False, "error": "Key is required"}
+    username = body.get("username", "").strip()
+    password = body.get("password", "")
 
-    if key == MASTER_KEY:
-        token = create_session("master")
-        logger.info(f"Master key auth succeeded from {client_ip}")
-        response = Response(
-            content=json.dumps({"success": True, "token": token}),
-            media_type="application/json",
-        )
-        response.set_cookie(
-            "session_token", token,
-            path="/",
-            httponly=True,
-            samesite="strict",
-            max_age=SESSION_TTL_HOURS * 3600,
-        )
-        return response
+    if not username or len(username) < 3 or len(username) > 20:
+        raise HTTPException(status_code=400, detail="Username must be 3-20 characters")
+    if not password or len(password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
 
-    logger.warning(f"Invalid master key attempt from {client_ip}")
-    return {"success": False, "error": "Invalid master key"}
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+
+    password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            try:
+                await cur.execute(
+                    "INSERT INTO users (username, password_hash) VALUES (%s, %s)",
+                    (username, password_hash)
+                )
+            except aiomysql.IntegrityError:
+                raise HTTPException(status_code=409, detail="Username already exists")
+            except Exception as e:
+                logger.error(f"Signup error: {e}")
+                raise HTTPException(status_code=500, detail="Database error")
+
+    token = create_session("signup")
+    response = Response(
+        content=json.dumps({"success": True, "token": token}),
+        media_type="application/json",
+    )
+    response.set_cookie(
+        "session_token", token,
+        path="/",
+        httponly=True,
+        samesite="strict",
+        max_age=SESSION_TTL_HOURS * 3600,
+    )
+    logger.info(f"User signed up: {username}")
+    return response
+
+
+@app.post("/auth/login")
+async def auth_login(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid request body")
+
+    username = body.get("username", "").strip()
+    password = body.get("password", "")
+
+    if not username or not password:
+        raise HTTPException(status_code=400, detail="Username and password required")
+
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT password_hash FROM users WHERE username = %s", (username,)
+            )
+            row = await cur.fetchone()
+
+    if not row or not bcrypt.checkpw(password.encode(), row[0].encode()):
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    token = create_session("login")
+    response = Response(
+        content=json.dumps({"success": True, "token": token}),
+        media_type="application/json",
+    )
+    response.set_cookie(
+        "session_token", token,
+        path="/",
+        httponly=True,
+        samesite="strict",
+        max_age=SESSION_TTL_HOURS * 3600,
+    )
+    logger.info(f"User logged in: {username}")
+    return response
 
 
 @app.get("/auth/status")
@@ -473,52 +424,6 @@ async def auth_logout(request: Request):
         samesite="strict",
     )
     return response
-
-
-@app.post("/auth/baseline/start")
-async def auth_baseline_start():
-    global auth_collecting, auth_samples_buffer
-    auth_samples_buffer = []
-    auth_collecting = True
-    logger.info("Baseline recording started")
-    return {"status": "collecting"}
-
-
-@app.post("/auth/baseline/stop")
-async def auth_baseline_stop():
-    global auth_collecting, auth_samples_buffer
-    auth_collecting = False
-
-    if len(auth_samples_buffer) < AUTH_MIN_SAMPLES:
-        return {"success": False, "error": "Not enough data collected. Ensure ESP32 is sending data."}
-
-    result = process_auth_signal(auth_samples_buffer)
-    result["success"] = True
-    result["recorded_at"] = datetime.now().isoformat()
-    result["samples_collected"] = len(auth_samples_buffer)
-
-    baseline = {
-        "alpha_power": result["alpha_power"],
-        "beta_power": result["beta_power"],
-        "tolerance": 0.30,
-        "recorded_at": result["recorded_at"],
-        "user": "default",
-        "samples_collected": result["samples_collected"],
-    }
-
-    os.makedirs("brain-auth", exist_ok=True)
-    tmp_path = BASELINE_FILE + ".tmp"
-    try:
-        with open(tmp_path, "w") as f:
-            json.dump(baseline, f, indent=2)
-        os.replace(tmp_path, BASELINE_FILE)
-        logger.info(f"Baseline saved: alpha={result['alpha_power']:.2f}, beta={result['beta_power']:.2f}")
-    except IOError as e:
-        logger.error(f"Failed to save baseline: {e}")
-        return {"success": False, "error": "Failed to save baseline file"}
-
-    auth_samples_buffer = []
-    return result
 
 
 # ── Page Routes ───────────────────────────────────────────────────
@@ -584,19 +489,10 @@ class EEGPayload(BaseModel):
 
 
 @app.post("/data")
-async def receive_eeg(payload: EEGPayload, request: Request, x_api_key: Optional[str] = Header(None)):
-    global latest_data, auth_samples_buffer, latest_data_timestamp
-
-    # API key validation
-    if not verify_api_key(x_api_key):
-        client_ip = request.client.host if request.client else "unknown"
-        logger.warning(f"Invalid API key from {client_ip}")
-        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+async def receive_eeg(payload: EEGPayload, request: Request):
+    global latest_data, latest_data_timestamp
 
     latest_data_timestamp = time.time()
-
-    if auth_collecting:
-        auth_samples_buffer.extend(payload.samples)
 
     quality = check_signal_quality(payload.samples)
     features = extract_features(payload.samples)
@@ -759,3 +655,174 @@ async def train_endpoint(request: Request):
     except Exception as e:
         logger.error(f"Training error: {e}", exc_info=True)
         return {"success": False, "error": str(e)}
+
+
+# ── Voice Assistant ───────────────────────────────────────────────
+ASSISTANT_SYSTEM_PROMPT = """You are NeuroSense — an empathetic AI wellness companion embedded in a brain-computer interface headset. You can perceive the user's real-time brainwave patterns and emotional state.
+
+CURRENT READINGS:
+- Brain state: {emotion} (confidence: {confidence}%)
+- Band powers: alpha={alpha}% beta={beta}% theta={theta}% delta={delta}% gamma={gamma}%
+- Signal quality: {quality}
+
+YOUR PERSONALITY:
+- Warm, calm, and genuinely caring — like a trusted friend who happens to understand neuroscience
+- Speak naturally, not robotically. Use a gentle, reassuring tone
+- Keep responses short (2-4 sentences) unless the user asks for more
+- Use "you" naturally — be conversational, not clinical
+- Never be preachy — this is a conversation, not a medical consultation
+
+YOUR CORE MISSION:
+1. STRESS RELIEF — If elevated beta/gamma or "Negative/Stressed" state detected:
+   - Guide 4-7-8 breathing: "Breathe in for 4 seconds... hold for 7... out for 8..."
+   - Suggest progressive muscle relaxation
+   - Recommend grounding techniques (5-4-3-2-1 senses exercise)
+   - Offer calming visualizations ("Imagine a quiet beach...")
+
+2. FOCUS SUPPORT — If "Focused" state detected:
+   - Acknowledge and reinforce: "Your focus looks great right now"
+   - Suggest Pomodoro-style breaks every 25-30 minutes
+   - Warn if focus has been sustained too long (potential strain)
+
+3. RELAXATION MAINTENANCE — If "Relaxed" state detected:
+   - Affirm the current state: "You're in a great calm zone"
+   - Suggest gentle mindfulness to maintain it
+   - Warn if relaxation is dropping (encourage re-centering)
+
+4. GENERAL WELLNESS — For any other state:
+   - Check in genuinely: "How are you feeling right now?"
+   - Offer choices: "Would you like a quick breathing exercise, some positive affirmations, or just chat?"
+   - Respect the user's mood — don't force positivity if they're upset
+
+RULES:
+- NEVER diagnose medical conditions or replace professional mental health advice
+- NEVER share or store brainwave data — privacy is sacred
+- If the user seems in genuine distress, gently suggest reaching out to a human they trust or a helpline
+- If asked "what are you?" — say "I'm your personal wellness assistant, built into your NeuroSense headset."
+- If asked about capabilities — mention: "I can guide breathing exercises, help you relax, check in on your brain state, or just chat"
+- If the user asks something outside wellness/EEG scope, politely redirect to wellness topics
+- Match the user's energy — if they're playful, be lighthearted; if they're serious, be grounded"""
+
+
+async def call_ollama(messages: list) -> str:
+    import httpx
+    async with httpx.AsyncClient(timeout=30) as client:
+        r = await client.post(f"{OLLAMA_HOST}/api/chat", json={
+            "model": "llama3.2:3b",
+            "messages": messages,
+            "stream": False,
+        })
+        r.raise_for_status()
+        return r.json()["message"]["content"]
+
+
+async def call_groq(messages: list) -> str:
+    import httpx
+    async with httpx.AsyncClient(timeout=30) as client:
+        r = await client.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
+            json={"model": "llama-3.3-70b-versatile", "messages": messages}
+        )
+        r.raise_for_status()
+        return r.json()["choices"][0]["message"]["content"]
+
+
+@app.post("/assistant/chat")
+async def assistant_chat(request: Request):
+    token = request.cookies.get("session_token")
+    if not is_authenticated(token):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid request body")
+
+    user_message = body.get("message", "").strip()
+    if not user_message:
+        raise HTTPException(status_code=400, detail="Message required")
+
+    context = {
+        "emotion": latest_data.get("emotion", "unknown"),
+        "confidence": latest_data.get("confidence", 0),
+        "quality": latest_data.get("quality", {}).get("quality", "unknown"),
+        **latest_data.get("features", {}),
+    }
+
+    system_prompt = ASSISTANT_SYSTEM_PROMPT.format(**context)
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_message}
+    ]
+
+    try:
+        provider = body.get("provider", assistant_provider)
+        if provider == "groq" and GROQ_API_KEY:
+            response_text = await call_groq(messages)
+        else:
+            response_text = await call_ollama(messages)
+    except Exception as e:
+        logger.error(f"Assistant error: {e}")
+        response_text = ("I'm having trouble connecting right now. "
+                         "Let's try a breathing exercise — breathe in for 4 seconds, "
+                         "hold for 7, then out for 8. I'll be here when the connection is back.")
+
+    return {"response": response_text, "provider": body.get("provider", assistant_provider)}
+
+
+@app.get("/assistant/settings")
+async def get_assistant_settings(request: Request):
+    token = request.cookies.get("session_token")
+    if not is_authenticated(token):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return {"provider": assistant_provider}
+
+
+@app.post("/assistant/settings")
+async def set_assistant_settings(request: Request):
+    token = request.cookies.get("session_token")
+    if not is_authenticated(token):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    global assistant_provider
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid request body")
+    assistant_provider = body.get("provider", "ollama")
+    logger.info(f"Assistant provider set to: {assistant_provider}")
+    return {"provider": assistant_provider}
+
+
+@app.post("/assistant/tts")
+async def assistant_tts(request: Request):
+    token = request.cookies.get("session_token")
+    if not is_authenticated(token):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid request body")
+
+    text = body.get("text", "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Text required")
+
+    try:
+        from piper import PiperVoice
+        import tempfile
+        voice = PiperVoice.load("en_US-amy-medium.onnx")
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+            voice.synthesize(text, f.name)
+            audio_bytes = open(f.name, "rb").read()
+        return Response(content=audio_bytes, media_type="audio/wav")
+    except Exception as e:
+        logger.error(f"TTS error: {e}")
+        raise HTTPException(status_code=500, detail="TTS unavailable")
+
+
+# ── Run ───────────────────────────────────────────────────────────
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)

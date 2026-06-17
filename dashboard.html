@@ -620,6 +620,234 @@
         width: calc(100% - 36px);
       }
     }
+
+    /* ── Voice Assistant Widget ─────────────────────────────── */
+    .assistant-fab {
+      position: fixed;
+      bottom: 28px;
+      right: 28px;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, rgba(86,216,255,.9), rgba(125,139,255,.8));
+      border: none;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 8px 32px rgba(86,216,255,.3);
+      z-index: 50;
+      transition: all .2s ease;
+      font-size: 24px;
+      color: #fff;
+    }
+
+    .assistant-fab:hover {
+      transform: scale(1.08);
+      box-shadow: 0 12px 40px rgba(86,216,255,.4);
+    }
+
+    .assistant-panel {
+      display: none;
+      position: fixed;
+      bottom: 96px;
+      right: 28px;
+      width: 360px;
+      max-height: 500px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      backdrop-filter: blur(20px);
+      box-shadow: 0 24px 80px rgba(0,0,0,.5);
+      z-index: 50;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .assistant-panel.open {
+      display: flex;
+    }
+
+    .assistant-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 20px;
+      border-bottom: 1px solid rgba(255,255,255,.08);
+    }
+
+    .assistant-header-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .assistant-header-btns {
+      display: flex;
+      gap: 6px;
+    }
+
+    .assistant-header-btns button {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,.1);
+      background: rgba(255,255,255,.05);
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 14px;
+      display: grid;
+      place-items: center;
+      transition: all .2s ease;
+    }
+
+    .assistant-header-btns button:hover {
+      background: rgba(255,255,255,.1);
+      color: var(--text);
+    }
+
+    .assistant-settings {
+      display: none;
+      padding: 14px 20px;
+      border-bottom: 1px solid rgba(255,255,255,.08);
+      background: rgba(255,255,255,.02);
+    }
+
+    .assistant-settings.visible {
+      display: block;
+    }
+
+    .assistant-settings label {
+      font-size: 12px;
+      color: var(--muted);
+      display: block;
+      margin-bottom: 6px;
+    }
+
+    .assistant-settings select {
+      width: 100%;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,.04);
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+      font-size: 13px;
+      margin-bottom: 10px;
+    }
+
+    .assistant-settings .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .assistant-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 320px;
+      min-height: 200px;
+    }
+
+    .assistant-msg {
+      padding: 10px 14px;
+      border-radius: 14px;
+      font-size: 13px;
+      line-height: 1.5;
+      max-width: 85%;
+      word-wrap: break-word;
+    }
+
+    .assistant-msg.user {
+      align-self: flex-end;
+      background: rgba(86,216,255,.15);
+      border: 1px solid rgba(86,216,255,.2);
+      color: var(--text);
+    }
+
+    .assistant-msg.assistant {
+      align-self: flex-start;
+      background: rgba(255,255,255,.05);
+      border: 1px solid rgba(255,255,255,.08);
+      color: var(--text);
+    }
+
+    .assistant-msg.thinking {
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    .assistant-input-row {
+      display: flex;
+      gap: 8px;
+      padding: 12px 16px;
+      border-top: 1px solid rgba(255,255,255,.08);
+    }
+
+    .assistant-input-row input {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,.04);
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .assistant-input-row input:focus {
+      border-color: var(--accent);
+    }
+
+    .assistant-input-row input::placeholder {
+      color: rgba(142,166,195,.5);
+    }
+
+    .assistant-input-row button {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,.05);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 16px;
+      display: grid;
+      place-items: center;
+      transition: all .2s ease;
+      flex-shrink: 0;
+    }
+
+    .assistant-input-row button:hover {
+      background: rgba(86,216,255,.15);
+      border-color: var(--accent);
+    }
+
+    .assistant-input-row button.mic-active {
+      background: rgba(255,107,127,.2);
+      border-color: var(--bad);
+      animation: pulse-mic 1.2s ease-in-out infinite;
+    }
+
+    @keyframes pulse-mic {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255,107,127,.4); }
+      50% { box-shadow: 0 0 0 8px rgba(255,107,127,0); }
+    }
+
+    @media (max-width: 768px) {
+      .assistant-panel {
+        width: calc(100vw - 32px);
+        right: 16px;
+        bottom: 88px;
+        max-height: 60vh;
+      }
+    }
   </style>
 </head>
 <body>
@@ -830,6 +1058,35 @@
       <span>NeuroSense · EEG emotion monitoring dashboard</span>
       <span id="footer-status">Ready to connect</span>
     </footer>
+  </div>
+
+  <!-- Voice Assistant Widget -->
+  <button class="assistant-fab" id="assistant-fab" onclick="toggleAssistant()">&#127908;</button>
+  <div class="assistant-panel" id="assistant-panel">
+    <div class="assistant-header">
+      <span class="assistant-header-title">NeuroSense Assistant</span>
+      <div class="assistant-header-btns">
+        <button onclick="toggleAssistantSettings()" title="Settings">&#9881;</button>
+        <button onclick="toggleAssistant()" title="Close">&#10005;</button>
+      </div>
+    </div>
+    <div class="assistant-settings" id="assistant-settings">
+      <label>Provider</label>
+      <select id="assistant-provider">
+        <option value="ollama">Ollama (Local)</option>
+        <option value="groq">Groq (Cloud)</option>
+      </select>
+      <div class="checkbox-row">
+        <input type="checkbox" id="auto-speak" checked />
+        <label for="auto-speak" style="margin:0">Auto-speak responses</label>
+      </div>
+    </div>
+    <div class="assistant-messages" id="assistant-messages"></div>
+    <div class="assistant-input-row">
+      <input type="text" id="assistant-input" placeholder="Type a message..." onkeydown="if(event.key==='Enter')sendAssistantMessage()" />
+      <button id="assistant-mic-btn" onclick="startVoiceInput()" title="Voice input">&#127908;</button>
+      <button onclick="sendAssistantMessage()" title="Send">&#10148;</button>
+    </div>
   </div>
 
 
@@ -1184,6 +1441,146 @@
     function openCalibrateTab() {
       window.location.href = '/calibrate';
     }
+
+    // ── Voice Assistant ──────────────────────────────────────
+    let assistantOpen = false;
+    let isListening = false;
+    let recognition = null;
+
+    function toggleAssistant() {
+      assistantOpen = !assistantOpen;
+      const panel = document.getElementById('assistant-panel');
+      panel.classList.toggle('open', assistantOpen);
+      if (assistantOpen) {
+        document.getElementById('assistant-input').focus();
+        loadAssistantSettings();
+      }
+    }
+
+    function toggleAssistantSettings() {
+      document.getElementById('assistant-settings').classList.toggle('visible');
+    }
+
+    async function loadAssistantSettings() {
+      try {
+        const r = await fetch(`${SERVER_URL}/assistant/settings`, { credentials: 'same-origin' });
+        const data = await r.json();
+        document.getElementById('assistant-provider').value = data.provider || 'ollama';
+      } catch (e) {}
+    }
+
+    async function sendAssistantMessage() {
+      const input = document.getElementById('assistant-input');
+      const msg = input.value.trim();
+      if (!msg) return;
+      input.value = '';
+
+      appendAssistantMessage('user', msg);
+      appendAssistantMessage('assistant', 'Thinking...', true);
+
+      const provider = document.getElementById('assistant-provider').value;
+
+      try {
+        const r = await fetch(`${SERVER_URL}/assistant/chat`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: msg, provider })
+        });
+        const data = await r.json();
+
+        const msgs = document.getElementById('assistant-messages');
+        const lastMsg = msgs.querySelector('.assistant-msg.thinking');
+        if (lastMsg) {
+          lastMsg.textContent = data.response;
+          lastMsg.classList.remove('thinking');
+        }
+
+        if (document.getElementById('auto-speak').checked) {
+          speakAssistant(data.response);
+        }
+      } catch (e) {
+        const msgs = document.getElementById('assistant-messages');
+        const lastMsg = msgs.querySelector('.assistant-msg.thinking');
+        if (lastMsg) {
+          lastMsg.textContent = "Can't reach assistant. Is Ollama running?";
+          lastMsg.classList.remove('thinking');
+        }
+      }
+    }
+
+    function appendAssistantMessage(role, text, isThinking) {
+      const msgs = document.getElementById('assistant-messages');
+      const div = document.createElement('div');
+      div.className = `assistant-msg ${role}` + (isThinking ? ' thinking' : '');
+      div.textContent = text;
+      msgs.appendChild(div);
+      msgs.scrollTop = msgs.scrollHeight;
+    }
+
+    function speakAssistant(text) {
+      fetch(`${SERVER_URL}/assistant/tts`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text })
+      }).then(r => r.ok ? r.blob() : Promise.reject())
+        .then(blob => {
+          const audio = new Audio(URL.createObjectURL(blob));
+          audio.play();
+        }).catch(() => {
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.rate = 0.9;
+          speechSynthesis.speak(utterance);
+        });
+    }
+
+    function startVoiceInput() {
+      if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
+        alert('Speech recognition not supported. Use Chrome or Edge.');
+        return;
+      }
+
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+      if (isListening && recognition) {
+        recognition.stop();
+        return;
+      }
+
+      recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = 'en-US';
+
+      const micBtn = document.getElementById('assistant-mic-btn');
+
+      recognition.onstart = () => {
+        isListening = true;
+        micBtn.classList.add('mic-active');
+      };
+
+      recognition.onresult = (event) => {
+        const text = event.results[0][0].transcript;
+        document.getElementById('assistant-input').value = text;
+        sendAssistantMessage();
+      };
+
+      recognition.onend = () => {
+        isListening = false;
+        micBtn.classList.remove('mic-active');
+      };
+
+      recognition.onerror = () => {
+        isListening = false;
+        micBtn.classList.remove('mic-active');
+      };
+
+      recognition.start();
+    }
+
+    // Load provider setting on page load
+    loadAssistantSettings();
   </script>
 </body>
 </html>

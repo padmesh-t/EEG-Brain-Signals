@@ -20,7 +20,7 @@
 // ── Configuration ───────────────────────────────────────────────
 const char* WIFI_SSID     = "iQOO Neo9 Pro";
 const char* WIFI_PASS     = "padmesh12";
-const char* SERVER_URL    = "http://10.62.198.85:8000/data";
+const char* SERVER_URL    = "http://10.50.210.85:8000/data";
 
 #define INPUT_PIN       34      // BioAmp OUT → ESP32 GPIO 34
 #define SAMPLE_RATE     256     // Hz — standard for EEG
