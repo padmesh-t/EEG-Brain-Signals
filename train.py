@@ -2,6 +2,8 @@ import pandas as pd
 import numpy as np
 import os
 import json
+import logging
+from typing import Dict, List, Any
 from datetime import datetime
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
 from sklearn.model_selection import train_test_split, cross_val_score
@@ -9,6 +11,8 @@ from sklearn.metrics import classification_report
 from sklearn.preprocessing import LabelEncoder
 import xgboost as xgb
 import joblib
+
+logger = logging.getLogger("neurosense.train")
 
 BASE_FEATURES = [
     "alpha", "beta", "theta", "delta", "gamma",
@@ -24,7 +28,7 @@ MODEL_DIR = "models"
 DATA_DIR = "data"
 
 
-def engineer_features(df):
+def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df["alpha_beta_ratio"] = df["alpha"] / (df["beta"] + 0.1)
     df["theta_beta_ratio"] = df["theta"] / (df["beta"] + 0.1)
@@ -33,20 +37,30 @@ def engineer_features(df):
     return df
 
 
-def load_personal_data():
-    personal_files = [
-        os.path.join(DATA_DIR, f)
-        for f in os.listdir(DATA_DIR)
-        if f.startswith("personal_eeg_") and f.endswith(".csv")
-    ] if os.path.exists(DATA_DIR) else []
+def load_personal_data() -> pd.DataFrame:
+    try:
+        personal_files = [
+            os.path.join(DATA_DIR, f)
+            for f in os.listdir(DATA_DIR)
+            if f.startswith("personal_eeg_") and f.endswith(".csv")
+        ] if os.path.exists(DATA_DIR) else []
+    except (OSError, PermissionError) as e:
+        logger.warning(f"Could not list data directory: {e}")
+        return pd.DataFrame()
 
     if not personal_files:
         return pd.DataFrame()
 
     dfs = []
     for fp in personal_files:
-        df = pd.read_csv(fp)
-        dfs.append(df)
+        try:
+            df = pd.read_csv(fp)
+            dfs.append(df)
+        except (pd.errors.ParserError, OSError) as e:
+            logger.warning(f"Skipping malformed CSV {fp}: {e}")
+
+    if not dfs:
+        return pd.DataFrame()
 
     combined = pd.concat(dfs, ignore_index=True)
     combined = combined[combined["emotion_label"] != "unknown"]
@@ -69,7 +83,15 @@ def load_personal_data():
     return engineer_features(combined)
 
 
-def train_and_evaluate(X_train, X_test, y_train, y_test, model, name, class_names=None):
+def train_and_evaluate(
+    X_train: pd.DataFrame,
+    X_test: pd.DataFrame,
+    y_train: np.ndarray,
+    y_test: np.ndarray,
+    model,
+    name: str,
+    class_names: List[str] = None,
+) -> Dict[str, Any]:
     model.fit(X_train, y_train)
 
     train_acc = model.score(X_train, y_train)
@@ -94,7 +116,7 @@ def train_and_evaluate(X_train, X_test, y_train, y_test, model, name, class_name
     }
 
 
-def train_model():
+def train_model() -> Dict[str, Any]:
     """Train models on personal EEG data. Returns structured result dict."""
     df_personal = load_personal_data()
 
@@ -104,7 +126,8 @@ def train_model():
             "error": "No training data found. Collect samples first using the calibration page.",
         }
 
-    df_combined = df_personal[df_personal["emotion"].isin(["Relaxed", "Focused"])]
+    ALL_EMOTIONS = ["Relaxed", "Focused", "Positive", "Negative", "Calm", "Stressed"]
+    df_combined = df_personal[df_personal["emotion"].isin(ALL_EMOTIONS)]
 
     if len(df_combined) < 10:
         return {
@@ -119,8 +142,12 @@ def train_model():
     y_encoded = le.fit_transform(y)
     class_names = le.classes_.tolist()
 
+    class_counts = np.bincount(y_encoded)
+    can_stratify = all(c >= 2 for c in class_counts)
+
     X_train, X_test, y_train, y_test = train_test_split(
-        X, y_encoded, test_size=0.2, random_state=42, stratify=y_encoded
+        X, y_encoded, test_size=0.2, random_state=42,
+        stratify=y_encoded if can_stratify else None
     )
 
     models = [
@@ -214,18 +241,13 @@ def train_model():
 def main():
     result = train_model()
     if result["success"]:
-        print(f"\n{'='*50}")
-        print(f"  BEST MODEL: {result['best_model']}")
-        print(f"  CV Accuracy: {result['accuracy']:.2%}")
-        print(f"  Samples: {result['train_samples']} train + {result['test_samples']} test")
-        print(f"  Classes: {result['classes']}")
-        print(f"{'='*50}")
-        print(f"\n  All models:")
+        logger.info(f"Training complete — best: {result['best_model']}, accuracy: {result['accuracy']:.2%}")
+        logger.info(f"Samples: {result['train_samples']} train + {result['test_samples']} test, classes: {result['classes']}")
         for m in result["models_compared"]:
-            print(f"    {m['name']}: {m['accuracy']:.2%} (+/- {m['cv_std']:.2%})")
-        print(f"\n  Saved to: {result['saved_to']}")
+            logger.info(f"  {m['name']}: {m['accuracy']:.2%} (+/- {m['cv_std']:.2%})")
+        logger.info(f"Saved to: {result['saved_to']}")
     else:
-        print(f"\n  Error: {result['error']}")
+        logger.error(f"Training failed: {result['error']}")
 
 
 if __name__ == "__main__":

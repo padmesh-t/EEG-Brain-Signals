@@ -1,63 +1,87 @@
 # NeuroSense EEG — Code Review Report
 
-**Date:** 2026-06-12  
-**Project:** NeuroSense EEG — Brain-computer interface with emotion recognition and brain-auth  
-**Files Reviewed:** server.py, dashboard.html, auth.html, calibrate.html, train.py, record_baseline.py, requirements.txt, firmware/NeuroSense_EEG/NeuroSense_EEG.ino
+> **Note:** This is the historical code review report. For the current comprehensive project report, see [PROJECT_REPORT.md](PROJECT_REPORT.md).
+
+**Date:** 2026-06-17
+**Project:** NeuroSense EEG — Brain-computer interface with MySQL auth, emotion recognition, and voice assistant
+**Files Reviewed:** server.py (828L), dashboard.html (1586L), auth.html (436L), calibrate.html (1038L), train.py (232L), requirements.txt (16L), init_db.sql (12L), .env (20L), firmware/NeuroSense_EEG/NeuroSense_EEG.ino
 
 ---
 
 ## Table of Contents
 
 1. [Executive Summary](#executive-summary)
-2. [Critical Issues](#critical-issues)
-3. [server.py — Detailed Findings](#serverpy)
-4. [dashboard.html — Detailed Findings](#dashboardhtml)
-5. [auth.html — Detailed Findings](#authhtml)
-6. [calibrate.html — Detailed Findings](#calibratehtml)
-7. [train.py — Detailed Findings](#trainpy)
-8. [record_baseline.py — Detailed Findings](#record_baselinepy)
-9. [requirements.txt — Issues](#requirementstxt)
-10. [ESP32 Firmware — Detailed Findings](#esp32-firmware)
-11. [Architecture Issues](#architecture-issues)
-12. [Recommendations Roadmap](#recommendations-roadmap)
+2. [What Changed Since Last Review](#changelog)
+3. [Critical Issues](#critical-issues)
+4. [server.py — Detailed Findings](#serverpy)
+5. [dashboard.html — Detailed Findings](#dashboardhtml)
+6. [auth.html — Detailed Findings](#authhtml)
+7. [calibrate.html — Detailed Findings](#calibratehtml)
+8. [train.py — Detailed Findings](#trainpy)
+9. [Configuration & Deployment](#configuration)
+10. [ESP32 Firmware](#esp32-firmware)
+11. [Recommendations Roadmap](#roadmap)
 
 ---
 
 ## Executive Summary
 
-The project is a working EEG brain-computer interface with emotion recognition and brain-based authentication. The core functionality works, but the codebase has significant security, reliability, and code quality issues that need addressing before any production or public deployment.
+Major overhaul since last review (2026-06-12). Brain-auth removed, MySQL auth added, voice assistant integrated, security hardened with CORS/cookies/rate-limiting/logging. The project is significantly more production-ready but has several issues remaining.
 
-**Overall Score: 5/10** — Functional prototype, not production-ready.
+**Overall Score: 7/10** — Solid prototype, near production-ready with targeted fixes.
 
-| Category | Score | Notes |
-|----------|-------|-------|
-| Security | 2/10 | Hardcoded secrets, no auth on data endpoints, XSS vectors |
-| Reliability | 4/10 | Race conditions, no error handling, no reconnection logic |
-| Code Quality | 5/10 | Monolithic, global state, no tests |
-| Performance | 6/10 | Model reload per request, blocking I/O, 60fps canvas waste |
-| Accessibility | 3/10 | No ARIA, no keyboard navigation, no focus management |
-| UX | 6/10 | Good visual design, poor error/loading states |
+| Category | Previous | Current | Notes |
+|----------|----------|---------|-------|
+| Security | 2/10 | **7/10** | MySQL auth, bcrypt, CORS, cookie flags, rate limiting. Label injection and missing `secure` flag remain. |
+| Reliability | 4/10 | **6/10** | MySQL pool, model caching, error logging. Sync training blocks event loop. |
+| Code Quality | 5/10 | **7/10** | Clean structure, Pydantic models, structured logging. Global state still mutable. |
+| Performance | 6/10 | **6/10** | Model caching improved. Training blocks server. 60fps canvas wasteful. |
+| Accessibility | 3/10 | **4/10** | Improved form UX. Still no ARIA on dashboard widgets. |
+| UX | 6/10 | **8/10** | Auth pages polished, calibrate has quality feedback, voice assistant widget. |
+
+---
+
+## What Changed Since Last Review
+
+### Fixed (from previous review)
+- **Hardcoded master key removed** — Replaced with MySQL auth + bcrypt password hashing
+- **Wildcard CORS fixed** — Configurable via `CORS_ORIGINS` env var, defaults to `localhost:8000`
+- **Cookie flags added** — `httponly=True`, `samesite="strict"` on all cookie operations
+- **Rate limiting added** — Per-IP sliding window on auth endpoints (5/min signup, 10/min login)
+- **Model caching** — In-memory cache with invalidation on retrain (was reloading from disk every `/data` request)
+- **XSS vectors reduced** — Dashboard history uses `textContent`/`createTextNode` (safe patterns)
+- **Structured logging** — Replaces bare `print()` calls
+- **`xgboost` added to requirements** — Was missing, would crash training
+- **Missing imports fixed** — No more `synthetic_data` import crash
+- **Baseline recording deleted** — `record_baseline.py` and `brain-auth/` removed
+- **Session TTL** — Configurable via `SESSION_TTL_HOURS` env var
+- **Health check** — `GET /health` for monitoring
+
+### New Since Last Review
+- MySQL-based user authentication (signup/login/logout/status)
+- Voice assistant with Ollama (local) + Groq (cloud) LLM providers
+- Piper TTS + Browser SpeechSynthesis fallback
+- Browser Speech API for voice input
+- Real-time signal quality feedback in calibrate.html
+- `init_db.sql` for database schema
+- `.env` / `.env.example` for configuration
 
 ---
 
 ## Critical Issues
 
-| # | Severity | File | Line(s) | Issue |
-|---|----------|------|---------|-------|
-| 1 | **CRITICAL** | server.py | 34 | Hardcoded master key `MASTER_KEY = "Infra2026"` in source code |
-| 2 | **CRITICAL** | server.py | 177 | Pickle deserialization via `joblib.load` — RCE vector if `models/` is writable |
-| 3 | **CRITICAL** | server.py | 378 | No authentication on `/data` endpoint — any device can inject EEG data |
-| 4 | **CRITICAL** | train.py | 40 | Missing `synthetic_data.py` module — `from synthetic_data import generate_synthetic_data` will crash |
-| 5 | **CRITICAL** | requirements.txt | — | Missing `xgboost` dependency — `train.py` will fail on fresh install |
-| 6 | **CRITICAL** | firmware | 21-23 | Hardcoded WiFi credentials (`"padmesh12"`) and server IP in source |
-| 7 | **HIGH** | server.py | 19-24 | Wildcard CORS (`allow_origins=["*"]`) — any website can make requests |
-| 8 | **HIGH** | server.py | 40-67 | All mutable globals unprotected by locks — race conditions under concurrent access |
-| 9 | **HIGH** | server.py | 394-395 | Model reloaded from disk on every `/data` POST request |
-| 10 | **HIGH** | auth.html | 515, 576 | Session token set via JS-accessible cookie (no `HttpOnly` flag) |
-| 11 | **HIGH** | auth.html | 596-613 | `innerHTML` XSS — server-controlled strings interpolated unsanitized |
-| 12 | **HIGH** | dashboard.html | 1062-1076 | `innerHTML` XSS — `entry.emotion` from server injected into DOM |
-| 13 | **HIGH** | firmware | 138 | `delay(5)` in main loop blocks sampling — drops EEG samples at 256Hz |
-| 14 | **HIGH** | firmware | 72-79 | String concatenation JSON builds cause ESP32 heap fragmentation |
+| # | Severity | File | Line(s) | Issue | Status |
+|---|----------|------|---------|-------|--------|
+| 1 | **CRITICAL** | server.py | 589–596 | Unauthenticated label injection — arbitrary labels appended to global `VALID_LABELS` | **NEW** |
+| 2 | **CRITICAL** | server.py | 620–657 | Synchronous `train.train_model()` blocks async event loop for 10-30s | **NEW** |
+| 3 | **CRITICAL** | server.py | 353, 395 | Session cookie missing `secure` flag — sent over plaintext HTTP | **NEW** |
+| 4 | **CRITICAL** | dashboard.html | 1114 | JS cannot delete `httponly` cookie — logout dead code | **NEW** |
+| 5 | **HIGH** | server.py | 104 | Rate limit store (`rate_limit_store`) unbounded — memory leak over time | **NEW** |
+| 6 | **HIGH** | server.py | 487–488 | `model_post_init` validator may not run in Pydantic v2 (deprecated pattern) | **NEW** |
+| 7 | **HIGH** | calibrate.html | 892 | `innerHTML` with instruction string — dangerous pattern if instructions ever come from user data | **NEW** |
+| 8 | **HIGH** | train.py | 107 | Only trains on 2 of 6 calibrated classes (Relaxed, Focused) — 4 classes wasted | **NEW** |
+| 9 | **HIGH** | firmware | 21–23 | Hardcoded WiFi credentials and server IP in source code | **OPEN** |
+| 10 | **HIGH** | server.py | 119–136 | MySQL connection failure doesn't prevent startup — auth endpoints fail silently | **NEW** |
 
 ---
 
@@ -65,69 +89,34 @@ The project is a working EEG brain-computer interface with emotion recognition a
 
 ### Security
 
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| S1 | CRITICAL | 34 | `MASTER_KEY = "Infra2026"` hardcoded | Use `os.environ["MASTER_KEY"]` with startup validation |
-| S2 | CRITICAL | 177 | `joblib.load(model_path)` uses pickle — RCE if attacker can write to `models/` | Validate model checksum before loading, or use ONNX format |
-| S3 | CRITICAL | 378 | `/data` endpoint has no auth — any device on network can inject data | Add API key or JWT token validation |
-| S4 | HIGH | 19-24 | Wildcard CORS: `allow_origins=["*"]` | Restrict to known origins (e.g., `http://localhost:8000`) |
-| S5 | HIGH | 279-286 | No rate limiting on master key verification | Add rate limiting or lockout after N failures |
-| S6 | MEDIUM | 301 | Cookie deleted without `HttpOnly`, `Secure`, `SameSite` flags | Set proper cookie flags on all cookie operations |
-| S7 | MEDIUM | — | No CSRF protection on POST endpoints | Add CSRF tokens or use `SameSite=Strict` cookies |
-| S8 | MEDIUM | — | No request size limit on `EEGPayload.samples` | Add `max_length` constraint to prevent OOM |
+| # | Severity | Line(s) | Issue | Recommendation |
+|---|----------|---------|-------|----------------|
+| S1 | **CRITICAL** | 589–596 | `/set_label/{emotion}` is unauthenticated. Any caller can append arbitrary strings to `VALID_LABELS` by POSTing unknown labels. This is a global state pollution vector. | Add authentication check. Use a `set` instead of a list. Validate against a fixed enum. |
+| S2 | **CRITICAL** | 353, 395 | Cookie sets `httponly=True`, `samesite="strict"` but NOT `secure=True`. On HTTPS, the cookie will also be sent over plaintext HTTP. | Add `secure=True` when running behind HTTPS (use env var `COOKIE_SECURE=true`). |
+| S3 | HIGH | 104 | `rate_limit_store = defaultdict(list)` — keys (IPs) are never evicted. An attacker sending requests from many unique IPs (e.g., behind NAT or using proxies) will grow this dict indefinitely. | Add periodic cleanup (e.g., remove IPs with no timestamps in last `window` seconds). Or use `cachetools.TTLCache`. |
+| S4 | HIGH | 46 | `allow_headers=["*"]` in CORS — overly permissive. | Restrict to `["Content-Type", "Authorization"]` or similar. |
+| S5 | HIGH | 828 | `host="0.0.0.0"` binds to all network interfaces. Fine for dev, dangerous in production. | Add `DEBUG` env var guard, or document production deployment behind reverse proxy. |
+| S6 | MODERATE | 591–593 | `global VALID_LABELS` — module-level list mutated at runtime via `.append()`. This is a side-effect that persists across requests. | Use a `set` or frozen collection. Validate against an enum defined once. |
 
-### Error Handling
+### Reliability
 
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| E1 | HIGH | 421-424 | Bare `except Exception` swallows all errors silently | Use `logging.exception()`, return error to client |
-| E2 | HIGH | 449-463 | No try/except on CSV file write — disk full crashes server | Wrap in try/except, handle IOError |
-| E3 | MEDIUM | 281 | No JSON decode error handling on `request.json()` | Use Pydantic model for request body |
-| E4 | MEDIUM | 201-205 | `load_baseline()` no error handling for corrupted JSON | Wrap in try/except, return default on corruption |
-| E5 | MEDIUM | 172-180 | `load_model()` no error handling for corrupted pickle | Wrap in try/except, log and return None |
-| E6 | MEDIUM | 488-494 | `/status` reads entire CSV with no malformed row handling | Add row validation |
+| # | Severity | Line(s) | Issue | Recommendation |
+|---|----------|---------|-------|----------------|
+| R1 | **CRITICAL** | 620–657 | `train.train_model()` is a synchronous CPU-bound call inside an `async def` handler. This blocks the entire uvicorn event loop for 10-30 seconds, freezing ALL other requests (including live EEG data from ESP32). | Use `await asyncio.to_thread(train.train_model)` or run in a `ProcessPoolExecutor`. |
+| R2 | HIGH | 119–136 | MySQL connection pool failure on startup logs a warning but doesn't prevent the server from starting. All auth endpoints (`/auth/signup`, `/auth/login`, etc.) will 500 with unhelpful "pool not initialized" errors. | Raise `RuntimeError` on startup if pool fails. Or add a `/health` check that reports DB status. |
+| R3 | HIGH | 487–488 | `model_post_init` calling `self.validate_samples()` is the Pydantic v1 pattern. In Pydantic v2, `model_post_init` takes `__context` but validation should use `@model_validator(mode='after')`. As written, the validation may not run during deserialization. | Replace with `@model_validator(mode='after')` decorator. |
+| R4 | MODERATE | 101–104 | In-memory sessions (`sessions = {}`) are lost on server restart. Acceptable for single-server dev but problematic if running multiple workers. | Document this limitation. Consider SQLite or Redis for persistence. |
+| R5 | MODERATE | 168–181 | Session expiry cleanup only runs on `/health` endpoint calls. Sessions accumulate until then. | Add a background task (e.g., `asyncio.create_task` on startup) that runs `cleanup_expired_sessions` every 5 minutes. |
+| R6 | MODERATE | 556–561 | TOCTOU race on CSV file size check: `os.path.exists` then `os.path.getsize` — file could change between calls. | Use a single `try/except` around the full write operation. |
+| R7 | MODERATE | 493–534 | `import pandas as pd` inside the `/data` handler — lazy import on every request. | Move to top-level imports (pandas is already a dependency). |
+| R8 | LOW | 119–120 | `@app.on_event("startup")` is deprecated in modern FastAPI (replaced by lifespan context manager). Shows deprecation warnings. | Migrate to `@asynccontextmanager async def lifespan(app)`. |
 
 ### Performance
 
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| P1 | HIGH | 394-395 | Model reloaded from disk on every `/data` request | Load once at startup, cache in global |
-| P2 | MEDIUM | 488-494 | Entire CSV read on every `/status` request | Maintain counts in memory, increment on write |
-| P3 | MEDIUM | 449-463 | Blocking file I/O in async handler | Use `aiofiles` or `asyncio.to_thread()` |
-| P4 | LOW | 397 | `import pandas` inside function — lazy import on every call | Move to top of file |
-
-### Code Quality
-
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| Q1 | MEDIUM | 83-87 | Dead code: `bandpower()` function defined but never called | Remove |
-| Q2 | LOW | 3 | Unused import: `HTMLResponse` | Remove |
-| Q3 | MEDIUM | — | Magic numbers: `5`, `0.10`, `0.5`, `2000`, `100`, `0.1`, `3` | Extract to named constants |
-| Q4 | MEDIUM | — | Inconsistent error response formats across endpoints | Standardize error envelope |
-| Q5 | LOW | — | Missing type hints on most functions | Add return type hints |
-| Q6 | LOW | — | Inconsistent endpoint naming (`/auth/master-key` vs `/set_label/{emotion}`) | Standardize to `/api/v1/...` |
-
-### Race Conditions
-
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| R1 | HIGH | 255-257, 383-384 | `auth_samples_buffer` race between `/data` and `/auth/verify` | Use `asyncio.Lock` |
-| R2 | HIGH | 428-434 | `recent_history` concurrent insert/slice | Use `asyncio.Lock` |
-| R3 | MEDIUM | 449-451 | CSV header write race on new file | Use file lock or append-mode check |
-| R4 | MEDIUM | 479-481 | `VALID_LABELS` check-then-append not atomic | Use `asyncio.Lock` |
-
-### Missing Features
-
-| # | Issue |
-|---|-------|
-| F1 | No session expiration — sessions live forever in memory |
-| F2 | No data retention policy — CSV grows unbounded |
-| F3 | No logging framework — uses `print()` only |
-| F4 | No health check endpoint (`/health` or `/ready`) |
-| F5 | No graceful shutdown handler |
-| F6 | No HTTPS enforcement |
-| F7 | Inconsistent sampling rates: `SAMPLING_RATE = 256` vs `AUTH_FS = 250.0` |
-| F8 | No input validation on EEG sample values (negative, >4095) |
+| # | Severity | Line(s) | Issue | Recommendation |
+|---|----------|---------|-------|----------------|
+| P1 | MODERATE | 620–657 | Training blocks the event loop (see R1 above). | `await asyncio.to_thread()` |
+| P2 | LOW | 296–297 | Model cache invalidation only checks file path, not `mtime`. If the `.pkl` is overwritten in-place, cache won't refresh. | Check `os.path.getmtime()` alongside path. |
 
 ---
 
@@ -135,60 +124,25 @@ The project is a working EEG brain-computer interface with emotion recognition a
 
 ### Security
 
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| D-S1 | HIGH | 1062-1076 | `innerHTML` XSS — `entry.emotion` from server injected without sanitization | Use `textContent` or sanitize |
-| D-S2 | MEDIUM | 838 | Hardcoded `http://localhost:8000` fallback | Use relative URLs |
-| D-S3 | MEDIUM | 857 | Cookie deletion missing `Secure`/`SameSite` flags | Match original cookie attributes |
-| D-S4 | LOW | — | No CSRF protection on logout | Add CSRF token |
+| # | Severity | Line(s) | Issue | Recommendation |
+|---|----------|---------|-------|----------------|
+| D1 | **CRITICAL** | 1114 | `document.cookie = 'session_token=; path=/; expires=...'` — JS **cannot** access `httponly` cookies. This line does nothing. Logout relies entirely on the server-side `delete_cookie` in `/auth/logout`. | Remove the dead JS cookie deletion. Add an `<a>` link or form that POSTs to `/auth/logout` for a reliable logout flow. |
+| D2 | MODERATE | 1099, 1403 | Two `setInterval` loops: EEG poll every 1s + status poll every 2s = 3 requests/second. The `/latest` endpoint returns the full samples array each time. | Combine into a single polling endpoint. Or use WebSocket/SSE for live data push. |
 
 ### Performance
 
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| D-P1 | HIGH | 1017 | `waveData.push(...samples)` — stack overflow risk on large arrays | Use `for...of` push or `Array.prototype.push.apply` |
-| D-P2 | HIGH | 1019-1020 | `Math.min(...samples)` / `Math.max(...samples)` — stack overflow risk | Use loop-based min/max |
-| D-P3 | MEDIUM | 877 | `resizeCanvas` has no debounce — fires 60+ times/sec on resize | Debounce or use `ResizeObserver` |
-| D-P4 | MEDIUM | 913-958 | `requestAnimationFrame` runs unconditionally even when tab hidden | Pause when `document.hidden` |
-| D-P5 | MEDIUM | 1062-1076 | `innerHTML` cleared and rebuilt every 1s poll cycle — DOM thrashing | Use diff-based updates |
-| D-P6 | LOW | 964-1134 | `getElementById` called in hot paths without caching | Cache all DOM references at init |
-
-### JavaScript Quality
-
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| D-J1 | MEDIUM | 838-1152 | All functions/variables in global scope | Wrap in IIFE or module |
-| D-J2 | MEDIUM | 1112, 1147 | Two independent poll intervals (`fetchLatest` 1s, `fetchStatus` 2s) — wasteful | Merge into single loop |
-| D-J3 | LOW | 1112, 1147 | `setInterval` without cleanup or backoff | Add exponential backoff on failure |
-| D-J4 | LOW | 876 | `resizeCanvas` called before DOM fully laid out | Wrap in `DOMContentLoaded` |
-
-### Error Handling
-
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| D-E1 | MEDIUM | 852-854 | Auth check `.catch(() => {})` silently redirects — no user feedback | Show error message |
-| D-E2 | MEDIUM | 1085-1108 | `fetchLatest` catch continues polling with no backoff | Implement exponential backoff |
-| D-E3 | LOW | 1123-1125 | `setLabel` swallows errors silently | Show error toast |
-
-### Accessibility
-
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| D-A1 | HIGH | 678 | Canvas has no `role`, `aria-label`, or fallback content | Add `role="img" aria-label="..."` |
-| D-A2 | HIGH | 744-773 | Band power bars have no `role="progressbar"` or ARIA attributes | Add `role="progressbar" aria-valuenow="..."` |
-| D-A3 | MEDIUM | 724-726 | History list uses `<div>` instead of `<ul>`/`<li>` | Use semantic list elements |
-| D-A4 | LOW | — | No `:focus-visible` styles for keyboard navigation | Add focus outlines |
-| D-A5 | LOW | — | No skip navigation link | Add skip-to-content |
+| # | Severity | Line(s) | Issue | Recommendation |
+|---|----------|---------|-------|----------------|
+| DP1 | MODERATE | 1215 | `requestAnimationFrame(drawWaveform)` runs unconditionally at 60fps even when no new data has arrived. | Only call rAF when data changes. Use a `dirty` flag. |
+| DP2 | LOW | 1274 | `waveData.push(...samples)` with spread operator — for large arrays (1024 samples), this can hit JS call stack limits. | Use `for (const s of samples) waveData.push(s)` or `waveData = waveData.concat(samples).slice(-800)`. |
 
 ### UX
 
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| D-U1 | MEDIUM | — | No loading state on initial load — shows "Offline" briefly | Show "Connecting..." during auth check |
-| D-U2 | MEDIUM | 813-816 | Button clicks have no loading/disabled state | Disable button during fetch |
-| D-U3 | LOW | 640 | Logout has no confirmation | Add `confirm()` dialog |
-| D-U4 | LOW | 1151 | Calibrate opens in same tab — loses live EEG view | Open in new tab |
-| D-U5 | LOW | — | Confidence shows "0%" when disconnected — misleading | Show "N/A" or "--" |
+| # | Severity | Line(s) | Issue | Recommendation |
+|---|----------|---------|-------|----------------|
+| DU1 | MODERATE | 1102–1111 | Auth check redirects to `/login` — page briefly renders before redirect. No loading state. | Show a loading spinner during auth check, hide page content until verified. |
+| DU2 | LOW | 1041–1044 | Inline `onclick` handlers with inline styles. | Move to addEventListener. |
+| DU3 | LOW | 1064 | Emoji `&#127908;` as mic button content — no `aria-label` for screen readers. | Add `aria-label="Voice assistant"` to the button. |
 
 ---
 
@@ -196,41 +150,17 @@ The project is a working EEG brain-computer interface with emotion recognition a
 
 ### Security
 
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| A-S1 | HIGH | 515, 576 | Session token set via `document.cookie` — no `HttpOnly` flag | Server should set cookie via `Set-Cookie` header |
-| A-S2 | HIGH | 596-613 | `innerHTML` XSS — server strings (`data.error`, `data.alpha_diff`) injected unsanitized | Use `textContent` |
-| A-S3 | MEDIUM | — | No CSRF protection on POST endpoints | Add CSRF tokens |
-| A-S4 | MEDIUM | 443 | `SERVER_URL` fallback to `http://localhost:8000` | Use relative URLs |
-
-### Error Handling
-
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| A-E1 | MEDIUM | 448, 460, 512, 573 | No HTTP status code checking before `.json()` | Check `r.ok` before parsing |
-| A-E2 | MEDIUM | 452 | Auth status check `.catch(() => {})` — silent failure | Show "Cannot reach server" message |
-| A-E3 | LOW | 470, 527, 585 | Catch blocks don't log errors | Add `console.error(err)` |
-| A-E4 | LOW | — | No timeout on fetch requests — infinite spinners possible | Use `AbortController` with timeout |
-
-### Accessibility
-
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| A-A1 | HIGH | 596-625 | No `role="alert"` on dynamic status messages | Add `role="alert"` or `aria-live` |
-| A-A2 | MEDIUM | 428 | Missing `<label>` for master key input | Add `<label for="master-key-input">` |
-| A-A3 | MEDIUM | 396-410 | Countdown timer not announced to screen readers | Add `aria-live="polite"` to countdown |
-| A-A4 | LOW | 331-338 | Spinner has no accessible indication | Add `role="status"` and hidden text |
-| A-A5 | LOW | — | No `:focus-visible` styles | Add focus outlines |
+| # | Severity | Line(s) | Issue | Recommendation |
+|---|----------|---------|-------|----------------|
+| A1 | MODERATE | 392–395 | Client-side username validation (`/^[a-zA-Z0-9_]+$/`) is good, but server (line 325) only checks `len(username)`. Mismatch means server accepts usernames the client rejects. | Add matching regex validation on server side. |
+| A2 | LOW | 295–300 | Empty `.catch(() => {})` on auth status check — server unreachable produces no user feedback. | Show a "server unreachable" message or retry indicator. |
 
 ### UX
 
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| A-U1 | MEDIUM | — | No loading state during initial auth check | Show loading skeleton |
-| A-U2 | MEDIUM | 457, 467, 565, 582 | Button text replaced with spinner — causes layout shift | Use CSS class toggle |
-| A-U3 | LOW | 533-552 vs 580-582 | Error dismissal timing inconsistent (3s brain auth vs persistent master key) | Make consistent |
-| A-U4 | LOW | 428 | No password visibility toggle for master key input | Add show/hide button |
-| A-U5 | LOW | 517, 578 | Inconsistent redirect timing (1500ms vs 1200ms) | Use consistent delay |
+| # | Severity | Line(s) | Issue | Recommendation |
+|---|----------|---------|-------|----------------|
+| AU1 | LOW | 332–370 | Login disables button during request (good). On success, `setTimeout` redirects after 1s — if user navigates away, timeout still fires. | Use `clearTimeout` on navigation. |
+| AU2 | LOW | — | No password strength indicator on signup form. | Add visual strength meter. |
 
 ---
 
@@ -238,192 +168,96 @@ The project is a working EEG brain-computer interface with emotion recognition a
 
 ### Security
 
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| C-S1 | MEDIUM | — | No CSRF protection on POST endpoints | Add CSRF tokens |
-| C-S2 | LOW | 564, 616 | `innerHTML` with hardcoded TIERS — safe now but fragile if TIERS becomes server-driven | Use `textContent` for dynamic content |
+| # | Severity | Line(s) | Issue | Recommendation |
+|---|----------|---------|-------|----------------|
+| C1 | HIGH | 892 | `document.getElementById('rec-instruction').innerHTML = instruction` — the `instruction` comes from `mode.instruction` in the hardcoded `TIERS` array. Currently safe, but fragile: if instructions ever come from server/user data, this is XSS. | Use `textContent` or sanitize. Build `<br>` elements via DOM API instead of innerHTML. |
+| C2 | MODERATE | 830, 883 | `summary-bar.innerHTML = ...` and `tiers-container.innerHTML = html` — built from computed integers. Safe now but fragile pattern. | Use DOM manipulation or a template library. |
 
-### Performance
+### Reliability
 
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| C-P1 | MEDIUM | 671 | Full DOM rebuild every 2s via `renderUI` — causes flicker and scroll reset | Use targeted DOM updates |
-| C-P2 | LOW | 671 | `setInterval(fetchStatus, 2000)` never stops | Add visibility change listener |
-
-### JavaScript Quality
-
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| C-J1 | MEDIUM | 486-676 | All functions/variables in global scope | Wrap in IIFE |
-| C-J2 | MEDIUM | 619 | No guard against double-recording — `startRecording` can be called while recording | Add `if (currentRecording) return;` |
-| C-J3 | LOW | 525-530 | `logout` function defined but never called — dead code | Remove |
-| C-J4 | LOW | 307-315 | Unused `.btn-stop` CSS class | Remove |
-
-### Error Handling
-
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| C-E1 | MEDIUM | 534, 621, 641, 656 | No HTTP status code checking on fetches | Check `r.ok` before parsing |
-| C-E2 | LOW | 538, 645, 656 | Silent `catch` blocks — errors swallowed | Log errors, show user feedback |
-| C-E3 | LOW | 656-657 | `stopRecording` catch is empty — server may retain old label | Show error to user |
-
-### Accessibility
-
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| C-A1 | HIGH | 471-480 | Recording overlay has no keyboard focus trap | Implement focus trap |
-| C-A2 | HIGH | 599-601 | Progress bars have no `role="progressbar"` or ARIA attributes | Add `role="progressbar" aria-valuenow="..."` |
-| C-A3 | MEDIUM | 477 | Sample count not in `aria-live` region | Add `aria-live="polite"` |
-| C-A4 | LOW | — | No `:focus-visible` styles | Add focus outlines |
-| C-A5 | LOW | — | No skip navigation link | Add skip-to-content |
+| # | Severity | Line(s) | Issue | Recommendation |
+|---|----------|---------|-------|----------------|
+| CR1 | MODERATE | 907–934 | `setInterval` with async callback — if fetch takes >1s, requests pile up during recording. | Use `setTimeout` chaining: `setTimeout(poll, 1000)` inside the async function. |
+| CR2 | MODERATE | 934 | `catch (e) {}` — silent error swallowing during recording quality poll. | Log error to console or show in UI. |
+| CR3 | LOW | 959–960 | `fetchStatus` every 2s + recording poll every 1s — redundant when recording is active. | Pause `fetchStatus` during recording, or combine into single poll. |
 
 ### UX
 
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| C-U1 | MEDIUM | — | No loading state on initial load | Add skeleton/spinner |
-| C-U2 | LOW | — | No success feedback after stopping recording | Show "Recording saved" toast |
-| C-U3 | LOW | — | No maximum recording duration | Add auto-stop after 5 minutes |
-| C-U4 | LOW | — | Timer doesn't pause if server becomes unreachable | Check connection in timer |
+| # | Severity | Line(s) | Issue | Recommendation |
+|---|----------|---------|-------|----------------|
+| CU1 | LOW | 700 | `<a href="/dashboard">` — no auth check on navigation. If session expires, user sees brief flash before server redirects. | Add client-side auth check before navigation. |
 
 ---
 
 ## train.py
 
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| T1 | CRITICAL | 40 | `from synthetic_data import generate_synthetic_data` — module doesn't exist | Create `synthetic_data.py` or remove import |
-| T2 | HIGH | 46-50, 85-87, 104-106 | Silent zero-filling of missing feature columns masks data corruption | Log warnings, raise on critical missing columns |
-| T3 | HIGH | 247 | Model overwritten without versioning — no rollback | Add timestamp/version to filename |
-| T4 | MEDIUM | 30-31 | Division-by-zero risk in `alpha_beta_ratio` (beta + 0.1 epsilon) | Use `np.where` or `.replace([np.inf, -np.inf], 0)` |
-| T5 | MEDIUM | 75-83 | No `signal_quality` in personal data rename mapping | Add mapping or handle explicitly |
-| T6 | MEDIUM | 108-109, 168, 174 | Inconsistent emotion label filtering across data sources | Centralize valid labels in a constant |
-| T7 | MEDIUM | 173-179 | No test for empty `df_combined` — crashes on empty data | Add `if df_combined.empty` check |
-| T8 | LOW | 189, 202, 215, 228 | Hardcoded `random_state=42` — no CLI override | Accept as CLI argument |
-| T9 | LOW | — | No feature scaling/normalization | Document assumption or add optional scaling |
+### Bugs & Reliability
+
+| # | Severity | Line(s) | Issue | Recommendation |
+|---|----------|---------|-------|----------------|
+| T1 | **HIGH** | 107 | Only trains on 2 of 6 calibrated classes: `df_combined = df_personal[df_personal["emotion"].isin(["Relaxed", "Focused"])]`. The calibrate page defines 6 modes (Relaxed, Focused, Positive, Negative, Calm, Stressed) but 4 are never used for training. | Extend to all 6 classes, or remove unused modes from calibrate.html. |
+| T2 | MODERATE | 122–124 | `stratify=y_encoded` fails if any class has only 1 sample (sklearn requirement: min 2 samples per class for stratification). | Guard: only stratify if all classes have ≥2 samples. |
+| T3 | MODERATE | 36–41 | `os.listdir(DATA_DIR)` crashes if `DATA_DIR` doesn't exist. The `if os.path.exists(DATA_DIR)` check has a TOCTOU race. | Use `try/except FileNotFoundError`. |
+| T4 | LOW | 180 | `joblib.dump(le, le_path)` — `le` variable comes from inside the for-loop scope. Works correctly (all models share the same encoder) but intent is ambiguous. | Use the explicitly defined `le` from line 118. |
 
 ---
 
-## record_baseline.py
+## Configuration & Deployment
 
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| B1 | MEDIUM | 62 | No error handling for JSON parsing of server response | Wrap in try/except |
-| B2 | MEDIUM | 68-75 | No validation of response fields — `KeyError` on missing keys | Use `.get()` with defaults |
-| B3 | MEDIUM | 46-50 | No cleanup on Ctrl+C — server left in "collecting" state | Add `try/except KeyboardInterrupt` |
-| B4 | LOW | 71 | Hardcoded `tolerance: 0.30` — not configurable | Add `--tolerance` argument |
-| B5 | LOW | 73 | Hardcoded `user: "default"` — no multi-user support | Add `--user` argument |
-| B6 | LOW | 77-78 | Baseline file written without atomic write | Write to temp file then `os.replace()` |
-| B7 | LOW | 16 | No `--server` argument — hardcoded URL | Accept via `argparse` |
+### .env
+- **GROQ_API_KEY hardcoded** in `.env` (line 20) — this file is in `.gitignore` but should never be committed. Verify `.env` is tracked by gitignore.
+- **No `.env.example` validation** — server doesn't check required env vars are set.
 
----
+### init_db.sql
+- Schema is minimal but correct. `VARCHAR(50)` for username and `VARCHAR(255)` for bcrypt hash are appropriate.
+- No indexes beyond the primary key and unique constraint — fine for expected scale.
 
-## requirements.txt
-
-| # | Severity | Issue | Fix |
-|---|----------|-------|-----|
-| R1 | CRITICAL | Missing `xgboost` — `train.py` will fail on fresh install | Add `xgboost>=1.7.0` |
-| R2 | MEDIUM | No upper version bounds — breaking releases can silently break code | Use `>=X,<Y` specifiers |
-| R3 | LOW | No pinned versions for reproducibility | Generate lock file or use `pip-compile` |
-| R4 | LOW | No dev/test dependencies | Add `requirements-dev.txt` |
+### requirements.txt
+- All packages installable on Python 3.14 (verified with numpy 2.x, scipy 1.14+).
+- `piper-tts` may have installation issues on some platforms (onnxruntime dependency). Consider making it optional.
+- Missing `aiomysql` pinning upper bound — `aiomysql>=0.2.0,<1.0` is correct.
 
 ---
 
 ## ESP32 Firmware
 
-### Security
-
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| F-S1 | CRITICAL | 21-23 | Hardcoded WiFi credentials (`"padmesh12"`) and server IP in source | Use `#ifdef` build config or SPIFFS/NVS |
-| F-S2 | HIGH | 67, server.py:378 | No authentication on `/data` endpoint | Add API key in HTTP header |
-| F-S3 | HIGH | 23 | No HTTPS — plaintext HTTP for all EEG data | Use `WiFiClientSecure` with cert pinning |
-
-### Reliability
-
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| F-R1 | HIGH | 138 | `delay(5)` blocks main loop — drops samples at 256Hz | Use non-blocking `millis()` timing |
-| F-R2 | HIGH | 72-79 | String concatenation JSON builds cause heap fragmentation | Use `snprintf` with pre-allocated `char` buffer |
-| F-R3 | MEDIUM | 112-118 | No WiFi reconnection backoff — tight reconnect loop | Add exponential backoff (30s wait) |
-| F-R4 | MEDIUM | 133-144 | No sample loss recovery — failed batches are discarded | Retry failed batches or use ring buffer |
-| F-R5 | LOW | — | No watchdog timer — hangs forever if loop blocks | Enable ESP32 task watchdog |
-
-### Code Quality
-
-| # | Severity | Line(s) | Issue | Fix |
-|---|----------|---------|-------|-----|
-| F-Q1 | MEDIUM | 78 | `millis()` timestamps not synced to wall clock | Use NTP time sync |
-| F-Q2 | LOW | 27 | `BATCH_SIZE = 256` — 1 full second of data lost per failed request | Reduce batch size or add retry |
-| F-Q3 | LOW | 126 | No ADC input validation — no stuck/broken electrode detection | Add basic sanity checks |
-
----
-
-## Architecture Issues
-
-### 1. No Separation of Concerns
-`server.py` is a monolithic 500-line file handling: signal processing, ML inference, auth, session management, file I/O, and route definitions. Should be split into modules.
-
-### 2. File-Based Storage with No ACID Guarantees
-CSV for data, JSON for baselines, pickle for models — all prone to corruption on concurrent access or crash. Consider SQLite for structured data.
-
-### 3. No Real-Time Push
-Dashboard polls `/latest` every 1 second. WebSocket or SSE would be more efficient and provide true real-time updates.
-
-### 4. No API Versioning
-All routes at root (`/data`, `/status`, `/latest`). No `/api/v1/` prefix. Breaking changes will affect all clients.
-
-### 5. Inconsistent Sampling Rates
-Main processing: `SAMPLING_RATE = 256`. Auth processing: `AUTH_FS = 250.0`. Different rates for the same physical system — likely a bug.
-
-### 6. No Graceful Shutdown
-No handler to persist state or clean up resources on shutdown.
-
-### 7. No Structured Logging
-Uses `print()` only. No log levels, no rotation, no structured output.
+| # | Severity | Line(s) | Issue | Recommendation |
+|---|----------|---------|-------|----------------|
+| F1 | HIGH | 21–23 | Hardcoded WiFi SSID (`"padmesh12"`), password, and server IP in source code. | Use `#define` or config file. At minimum, move to a separate `config.h` not committed to git. |
+| F2 | HIGH | 138 | `delay(5)` in main loop — blocks sampling, may drop EEG samples at 256Hz. | Use `vTaskDelay` or non-blocking timing. |
+| F3 | HIGH | 72–79 | String concatenation JSON builds cause ESP32 heap fragmentation. | Use `ArduinoJson` library for structured JSON building. |
+| F4 | MODERATE | 138 | No WiFi reconnection logic — if WiFi drops, device stops sending data silently. | Add reconnection loop with backoff. |
 
 ---
 
 ## Recommendations Roadmap
 
-### Phase 1: Security (Immediate)
-1. Move `MASTER_KEY` to environment variable
-2. Move WiFi credentials to build config or NVS
-3. Add authentication to `/data` endpoint
-4. Set `HttpOnly` flag on session cookies (server-side `Set-Cookie`)
-5. Sanitize all `innerHTML` usage — use `textContent`
-6. Restrict CORS to known origins
-7. Add `xgboost` to `requirements.txt`
+### Priority 1 — Fix Immediately
+| # | Issue | File | Effort |
+|---|-------|------|--------|
+| 1 | Fix `/set_label` — add auth + use set instead of list | server.py:589 | 15 min |
+| 2 | Add `secure` flag to cookie (env-gated) | server.py:353,395 | 10 min |
+| 3 | Fix dashboard logout — remove dead JS cookie code, use form POST | dashboard.html:1114 | 10 min |
+| 4 | Wrap `train.train_model()` in `asyncio.to_thread` | server.py:644 | 5 min |
+| 5 | Fix Pydantic v2 validator pattern | server.py:487 | 15 min |
+| 6 | Add rate limit store eviction | server.py:104 | 20 min |
 
-### Phase 2: Reliability (Next Sprint)
-1. Add `asyncio.Lock` to all mutable globals
-2. Cache model in memory instead of reloading per request
-3. Add error handling to all file I/O operations
-4. Add WiFi reconnection backoff in firmware
-5. Use `snprintf` instead of String concatenation in firmware
-6. Add non-blocking timing in firmware main loop
+### Priority 2 — Fix Before Deploy
+| # | Issue | File | Effort |
+|---|-------|------|--------|
+| 7 | Add server-side username regex validation | server.py | 10 min |
+| 8 | Extend training to all 6 emotion classes | train.py:107 | 30 min |
+| 9 | Guard `stratify` against single-sample classes | train.py:122 | 10 min |
+| 10 | Replace `innerHTML` with `textContent`/DOM API in calibrate | calibrate.html:892 | 30 min |
+| 11 | Add background session cleanup task | server.py | 15 min |
+| 12 | Add `aria-label` to assistant button | dashboard.html:1064 | 5 min |
 
-### Phase 3: Code Quality (Short Term)
-1. Split `server.py` into modules (routes, signal processing, auth, storage)
-2. Add type hints to all functions
-3. Extract magic numbers to named constants
-4. Add `requirements-dev.txt` with test/lint dependencies
-5. Add basic unit tests for signal processing and auth logic
-6. Update README.md with current architecture
-
-### Phase 4: UX & Accessibility (Medium Term)
-1. Add ARIA labels to canvas, progress bars, and dynamic content
-2. Add `:focus-visible` styles for keyboard navigation
-3. Add loading states for all async operations
-4. Add error toasts/notifications for user feedback
-5. Add exponential backoff on failed polls
-6. Merge duplicate poll intervals
-
-### Phase 5: Architecture (Long Term)
-1. Replace CSV with SQLite
-2. Add WebSocket for real-time data push
-3. Add API versioning (`/api/v1/`)
-4. Add session expiration and cleanup
-5. Add data retention policy
-6. Add structured logging with log levels
-7. Add HTTPS support
+### Priority 3 — Nice to Have
+| # | Issue | File | Effort |
+|---|-------|------|--------|
+| 13 | Migrate to FastAPI lifespan (replace deprecated `on_event`) | server.py:119 | 30 min |
+| 14 | Add WebSocket/SSE for live EEG data push | server.py + dashboard.html | 2 hrs |
+| 15 | Add loading state during auth check on dashboard | dashboard.html | 20 min |
+| 16 | Add password strength indicator on signup | auth.html | 30 min |
+| 17 | Fix ESP32 heap fragmentation (ArduinoJson) | firmware | 1 hr |
+| 18 | Add WiFi reconnection logic to firmware | firmware | 30 min |

@@ -251,6 +251,7 @@
       background: rgba(0,0,0,.2);
       border-radius: 12px;
       border-left: 3px solid;
+      white-space: pre-wrap;
     }
 
     .progress-bar {
@@ -787,13 +788,6 @@
       })
       .catch(() => { window.location.href = '/login'; });
 
-    function logout() {
-      document.cookie = 'session_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
-      fetch(`${SERVER_URL}/auth/logout`, { method: 'POST', credentials: 'same-origin' })
-        .then(() => { window.location.href = '/login'; })
-        .catch(() => { window.location.href = '/login'; });
-    }
-
     async function fetchStatus() {
       try {
         const r = await fetch(`${SERVER_URL}/status`, { credentials: 'same-origin' });
@@ -825,14 +819,47 @@
       const total = Object.values(counts).reduce((s, v) => s + v, 0);
       const modesRecorded = unlocked.filter(m => (counts[m.label] || 0) > 0).length;
 
-      // Summary
+      // Summary — use textContent to prevent XSS
       const canTrain = total >= 50;
-      document.getElementById('summary-bar').innerHTML = `
-        <div class="summary-card"><div class="label">Total Samples</div><div class="value">${total}</div><div class="sub">collected</div></div>
-        <div class="summary-card"><div class="label">Modes Recorded</div><div class="value">${modesRecorded}/${unlocked.length}</div><div class="sub">of available</div></div>
-        <div class="summary-card"><div class="label">Status</div><div class="value" style="font-size:18px; color: ${total >= 200 ? 'var(--good)' : total >= 50 ? 'var(--warn)' : 'var(--bad)'}">${total >= 200 ? 'Ready' : total >= 50 ? 'Partial' : 'Need Data'}</div><div class="sub">${total >= 200 ? 'Can train model' : 'Collect more samples'}</div></div>
-        <div class="summary-card clickable ${canTrain ? '' : 'locked'}" onclick="${canTrain ? 'trainModel()' : ''}" style="${canTrain ? '' : 'opacity:0.4;pointer-events:none;'}"><div class="label">Model</div><div class="value" style="font-size:16px; color: var(--good)">&#128202; Train</div><div class="sub">${canTrain ? 'Train with your data' : 'Need 50+ samples'}</div></div>
-      `;
+      const summaryBar = document.getElementById('summary-bar');
+      summaryBar.replaceChildren();
+      const cards = [
+        { label: 'Total Samples', value: total, sub: 'collected' },
+        { label: 'Modes Recorded', value: `${modesRecorded}/${unlocked.length}`, sub: 'of available' },
+        { label: 'Status', value: total >= 200 ? 'Ready' : total >= 50 ? 'Partial' : 'Need Data', sub: total >= 200 ? 'Can train model' : 'Collect more samples', color: total >= 200 ? 'var(--good)' : total >= 50 ? 'var(--warn)' : 'var(--bad)' },
+      ];
+      for (const c of cards) {
+        const card = document.createElement('div');
+        card.className = 'summary-card';
+        const label = document.createElement('div');
+        label.className = 'label';
+        label.textContent = c.label;
+        const value = document.createElement('div');
+        value.className = 'value';
+        value.textContent = c.value;
+        if (c.color) { value.style.fontSize = '18px'; value.style.color = c.color; }
+        const sub = document.createElement('div');
+        sub.className = 'sub';
+        sub.textContent = c.sub;
+        card.append(label, value, sub);
+        summaryBar.appendChild(card);
+      }
+      const trainCard = document.createElement('div');
+      trainCard.className = `summary-card clickable ${canTrain ? '' : 'locked'}`;
+      trainCard.style.cssText = canTrain ? '' : 'opacity:0.4;pointer-events:none;';
+      if (canTrain) trainCard.onclick = () => trainModel();
+      const tLabel = document.createElement('div');
+      tLabel.className = 'label';
+      tLabel.textContent = 'Model';
+      const tValue = document.createElement('div');
+      tValue.className = 'value';
+      tValue.style.cssText = 'font-size:16px; color: var(--good)';
+      tValue.textContent = '\u{1F4CA} Train';
+      const tSub = document.createElement('div');
+      tSub.className = 'sub';
+      tSub.textContent = canTrain ? 'Train with your data' : 'Need 50+ samples';
+      trainCard.append(tLabel, tValue, tSub);
+      summaryBar.appendChild(trainCard);
 
       // Tiers
       let html = '';
@@ -862,7 +889,7 @@
                 <span class="mode-label" style="color:${mode.color}">${mode.emoji} ${mode.label}</span>
                 <span class="mode-count"><strong>${count}</strong> samples</span>
               </div>
-              <div class="mode-instruction" style="border-left-color:${mode.color}">${mode.instruction.replace(/\n/g, '<br>')}</div>
+              <div class="mode-instruction" style="border-left-color:${mode.color}"></div>
               <div class="progress-bar">
                 <div class="progress-fill" style="width:${pct}%; background:${mode.color}"></div>
               </div>
@@ -870,7 +897,7 @@
                 ${isRecording
                   ? `<button class="btn btn-stop" onclick="stopRecording()">&#9632; Stop Recording</button>`
                   : isUnlocked
-                    ? `<button class="btn btn-start" onclick="startRecording('${mode.label}', '${mode.instruction.replace(/'/g, "\\'").replace(/\n/g, '<br>')}')" ${currentRecording ? 'disabled' : ''}>&#9679; Record</button>`
+                    ? `<button class="btn btn-start" onclick="startRecording('${mode.label}')" ${currentRecording ? 'disabled' : ''}>&#9679; Record</button>`
                     : `<button class="btn btn-start" disabled>&#128274; Locked</button>`
                 }
               </div>
@@ -881,15 +908,27 @@
       }
 
       document.getElementById('tiers-container').innerHTML = html;
+
+      for (const tier of TIERS) {
+        for (const mode of tier.modes) {
+          const card = document.getElementById(`card-${mode.label}`);
+          if (card) {
+            const instrEl = card.querySelector('.mode-instruction');
+            if (instrEl) instrEl.textContent = mode.instruction;
+          }
+        }
+      }
     }
 
-    async function startRecording(label, instruction) {
+    async function startRecording(label) {
       try {
         await fetch(`${SERVER_URL}/set_label/${label}`, { method: 'POST', credentials: 'same-origin' });
         currentRecording = label;
 
+        const mode = TIERS.flatMap(t => t.modes).find(m => m.label === label);
+
         document.getElementById('rec-label').textContent = label;
-        document.getElementById('rec-instruction').innerHTML = instruction;
+        document.getElementById('rec-instruction').textContent = mode ? mode.instruction : '';
         document.getElementById('rec-timer').textContent = '00:00';
         document.getElementById('rec-count').textContent = '0';
         document.getElementById('rec-quality').style.display = 'none';
@@ -931,19 +970,19 @@
                 issuesEl.textContent = q.issues.join(' | ');
               }
             }
-          } catch (e) {}
+          } catch (e) { /* Recording poll error — non-critical */ }
         }, 1000);
 
         fetchStatus();
       } catch (e) {
-        console.error('Failed to start recording:', e);
+        // Recording start failed
       }
     }
 
     async function stopRecording() {
       try {
         await fetch(`${SERVER_URL}/set_label/unknown`, { method: 'POST', credentials: 'same-origin' });
-      } catch (e) {}
+      } catch (e) { /* Label reset failed — non-critical */ }
 
       clearInterval(recordingInterval);
       clearInterval(pollInterval);
@@ -994,25 +1033,77 @@
       document.getElementById('result-title').textContent = 'Training Complete';
       document.getElementById('result-title').style.color = 'var(--good)';
 
-      let html = '<div class="result-grid">';
-      html += `<div class="result-item"><span class="result-label">Best Model</span><span class="result-value">${data.best_model}</span></div>`;
-      html += `<div class="result-item"><span class="result-label">Accuracy</span><span class="result-value">${(data.accuracy * 100).toFixed(1)}%</span></div>`;
-      html += `<div class="result-item"><span class="result-label">Train Samples</span><span class="result-value">${data.train_samples}</span></div>`;
-      html += `<div class="result-item"><span class="result-label">Test Samples</span><span class="result-value">${data.test_samples}</span></div>`;
-      html += `<div class="result-item" style="grid-column: span 2"><span class="result-label">Classes</span><span class="result-value">${data.classes.join(', ')}</span></div>`;
-      html += '</div>';
+      const body = document.getElementById('result-body');
+      body.replaceChildren();
 
-      html += '<div class="result-comparison"><table><tr><th>Model</th><th>Accuracy</th><th>CV Std</th></tr>';
+      const grid = document.createElement('div');
+      grid.className = 'result-grid';
+      const items = [
+        { label: 'Best Model', value: data.best_model },
+        { label: 'Accuracy', value: `${(data.accuracy * 100).toFixed(1)}%` },
+        { label: 'Train Samples', value: data.train_samples },
+        { label: 'Test Samples', value: data.test_samples },
+      ];
+      for (const item of items) {
+        const el = document.createElement('div');
+        el.className = 'result-item';
+        const lbl = document.createElement('span');
+        lbl.className = 'result-label';
+        lbl.textContent = item.label;
+        const val = document.createElement('span');
+        val.className = 'result-value';
+        val.textContent = item.value;
+        el.append(lbl, val);
+        grid.appendChild(el);
+      }
+      const classItem = document.createElement('div');
+      classItem.className = 'result-item';
+      classItem.style.gridColumn = 'span 2';
+      const cLabel = document.createElement('span');
+      cLabel.className = 'result-label';
+      cLabel.textContent = 'Classes';
+      const cValue = document.createElement('span');
+      cValue.className = 'result-value';
+      cValue.textContent = data.classes.join(', ');
+      classItem.append(cLabel, cValue);
+      grid.appendChild(classItem);
+      body.appendChild(grid);
+
+      const comp = document.createElement('div');
+      comp.className = 'result-comparison';
+      const table = document.createElement('table');
+      const thead = document.createElement('thead');
+      thead.innerHTML = '<tr><th>Model</th><th>Accuracy</th><th>CV Std</th></tr>';
+      table.appendChild(thead);
+      const tbody = document.createElement('tbody');
       for (const m of data.models_compared) {
         const isBest = m.name === data.best_model;
-        html += `<tr class="${isBest ? 'best' : ''}"><td>${isBest ? '&#9733; ' : ''}${m.name}</td><td>${(m.accuracy * 100).toFixed(1)}%</td><td>\u00B1${(m.cv_std * 100).toFixed(1)}%</td></tr>`;
+        const tr = document.createElement('tr');
+        if (isBest) tr.className = 'best';
+        const tdName = document.createElement('td');
+        tdName.textContent = `${isBest ? '\u2605 ' : ''}${m.name}`;
+        const tdAcc = document.createElement('td');
+        tdAcc.textContent = `${(m.accuracy * 100).toFixed(1)}%`;
+        const tdStd = document.createElement('td');
+        tdStd.textContent = `\u00B1${(m.cv_std * 100).toFixed(1)}%`;
+        tr.append(tdName, tdAcc, tdStd);
+        tbody.appendChild(tr);
       }
-      html += '</table></div>';
+      table.appendChild(tbody);
+      comp.appendChild(table);
+      body.appendChild(comp);
 
-      html += `<div class="result-saved">Saved to: ${data.saved_to}</div>`;
-      html += '<button class="btn-result" onclick="closeResult()">OK</button>';
+      const saved = document.createElement('div');
+      saved.className = 'result-saved';
+      saved.textContent = `Saved to: ${data.saved_to}`;
+      body.appendChild(saved);
 
-      document.getElementById('result-body').innerHTML = html;
+      const btn = document.createElement('button');
+      btn.className = 'btn-result';
+      btn.textContent = 'OK';
+      btn.onclick = closeResult;
+      body.appendChild(btn);
+
       document.getElementById('result-overlay').classList.add('active');
     }
 

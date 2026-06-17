@@ -237,6 +237,18 @@
       background: linear-gradient(180deg, rgba(255,255,255,.02), transparent 28%);
     }
 
+    .status-badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+      background: rgba(86, 216, 255, 0.1);
+      border: 1px solid rgba(86, 216, 255, 0.2);
+      white-space: nowrap;
+    }
+
     .section-title {
       display: flex;
       justify-content: space-between;
@@ -345,11 +357,6 @@
       color: var(--muted);
       font-size: 12px;
       line-height: 1.6;
-    }
-
-    .right-stack {
-      display: grid;
-      gap: 20px;
     }
 
     .band-grid {
@@ -1061,7 +1068,7 @@
   </div>
 
   <!-- Voice Assistant Widget -->
-  <button class="assistant-fab" id="assistant-fab" onclick="toggleAssistant()">&#127908;</button>
+  <button class="assistant-fab" id="assistant-fab" onclick="toggleAssistant()" aria-label="Open voice assistant">&#127908;</button>
   <div class="assistant-panel" id="assistant-panel">
     <div class="assistant-header">
       <span class="assistant-header-title">NeuroSense Assistant</span>
@@ -1084,7 +1091,7 @@
     <div class="assistant-messages" id="assistant-messages"></div>
     <div class="assistant-input-row">
       <input type="text" id="assistant-input" placeholder="Type a message..." onkeydown="if(event.key==='Enter')sendAssistantMessage()" />
-      <button id="assistant-mic-btn" onclick="startVoiceInput()" title="Voice input">&#127908;</button>
+      <button id="assistant-mic-btn" onclick="startVoiceInput()" title="Voice input" aria-label="Voice input">&#127908;</button>
       <button onclick="sendAssistantMessage()" title="Send">&#10148;</button>
     </div>
   </div>
@@ -1111,7 +1118,6 @@
       });
 
     function logout() {
-      document.cookie = 'session_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
       fetch(`${SERVER_URL}/auth/logout`, { method: 'POST', credentials: 'same-origin' })
         .then(() => { window.location.href = '/login'; })
         .catch(() => { window.location.href = '/login'; });
@@ -1405,14 +1411,16 @@
 
     async function setLabel(label) {
       try {
-        const response = await fetch(`${SERVER_URL}/set_label/${label}`, { credentials: 'same-origin' });
+        const response = await fetch(`${SERVER_URL}/set_label/${label}`, {
+          method: 'POST',
+          credentials: 'same-origin'
+        });
         if (response.ok) {
           document.getElementById('current-label').textContent = label;
-          console.log(`Label set to: ${label}`);
           fetchStatus();
         }
       } catch (error) {
-        console.error('Error setting label:', error);
+        // Label set failed — non-critical
       }
     }
 
@@ -1429,7 +1437,7 @@
         document.getElementById('relaxed-count').textContent = sampleCounts['Relaxed'] || 0;
         document.getElementById('focused-count').textContent = sampleCounts['Focused'] || 0;
       } catch (error) {
-        console.error('Error fetching status:', error);
+        // Status fetch failed — will retry on next interval
       }
     }
 
@@ -1466,7 +1474,7 @@
         const r = await fetch(`${SERVER_URL}/assistant/settings`, { credentials: 'same-origin' });
         const data = await r.json();
         document.getElementById('assistant-provider').value = data.provider || 'ollama';
-      } catch (e) {}
+      } catch (e) { /* Settings load failed — will use defaults */ }
     }
 
     async function sendAssistantMessage() {
@@ -1526,8 +1534,10 @@
         body: JSON.stringify({ text })
       }).then(r => r.ok ? r.blob() : Promise.reject())
         .then(blob => {
-          const audio = new Audio(URL.createObjectURL(blob));
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
           audio.play();
+          audio.onended = () => URL.revokeObjectURL(url);
         }).catch(() => {
           const utterance = new SpeechSynthesisUtterance(text);
           utterance.rate = 0.9;

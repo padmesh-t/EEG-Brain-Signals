@@ -42,7 +42,7 @@ int rawValue = analogRead(INPUT_PIN);   // GPIO 34
 
 ## Step 2: Server Receives Data
 
-**File:** `server.py:587` — `POST /data`
+**File:** `server.py` — `POST /data` (receive_eeg)
 
 ```python
 @app.post("/data")
@@ -59,7 +59,7 @@ The server immediately runs **two parallel analyses**:
 
 ## Step 3: Signal Quality Check
 
-**File:** `server.py:226` — `check_signal_quality()`
+**File:** `server.py` — `check_signal_quality()`
 
 This checks if the EEG signal is usable before doing anything else.
 
@@ -124,7 +124,7 @@ np.std(data) > 2000   # Huge amplitude swings
 
 ## Step 4: Feature Extraction (Frequency Band Powers)
 
-**File:** `server.py:199` — `extract_features()`
+**File:** `server.py` — `extract_features()`
 
 This is the core DSP pipeline that separates the brainwave frequencies.
 
@@ -205,7 +205,7 @@ normalized = {k: round(v / total * 100, 2) for k, v in powers.items()}
 
 ## Step 5: ML Prediction
 
-**File:** `server.py:609-636`
+**File:** `server.py` — `train_endpoint()`
 
 If signal quality is not "bad", the model predicts the emotion.
 
