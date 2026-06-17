@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request, Response, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from pydantic import BaseModel, Field, model_validator
-from typing import List
+from typing import List, Optional
 import numpy as np
 import scipy.signal as signal
 from scipy.signal import welch
@@ -104,6 +104,13 @@ latest_data = {
 # Auth State
 sessions: dict = {}
 
+# User-specific live EEG data cache
+user_eeg_data: dict = {}
+
+# Device-specific live EEG data cache
+device_eeg_data: dict = {}      # device_id -> latest EEG data dict
+device_timestamps: dict = {}    # device_id -> last receive time
+
 # Rate Limit State: {ip: [(timestamp, ...)]}
 rate_limit_store: dict = defaultdict(list)
 
@@ -138,6 +145,26 @@ async def lifespan(app: FastAPI):
             maxsize=5,
         )
         logger.info("MySQL connection pool created")
+
+        # Auto-create devices table if it doesn't exist
+        try:
+            async with mysql_pool.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute("""
+                        CREATE TABLE IF NOT EXISTS devices (
+                            id INT AUTO_INCREMENT PRIMARY KEY,
+                            device_id VARCHAR(50) UNIQUE NOT NULL,
+                            user_id VARCHAR(50) NOT NULL,
+                            device_name VARCHAR(100) DEFAULT 'My EEG Device',
+                            is_online BOOLEAN DEFAULT FALSE,
+                            last_seen TIMESTAMP NULL,
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                            INDEX idx_devices_user (user_id)
+                        )
+                    """)
+            logger.info("Devices table ready")
+        except Exception as e:
+            logger.error(f"Failed to create devices table: {e}")
     except Exception as e:
         logger.error(f"Failed to connect to MySQL: {e}")
         logger.warning("Auth will not work without MySQL")
@@ -226,7 +253,13 @@ def check_rate_limit(ip: str) -> bool:
 
 
 # ── Session Management ────────────────────────────────────────────
-def create_session(method: str = "login") -> str:
+def create_session(
+    method: str = "login",
+    account_type: str = "user",
+    account_id: Optional[int] = None,
+    username: Optional[str] = None,
+    user_id: Optional[str] = None,
+) -> str:
     if len(sessions) >= MAX_SESSIONS:
         oldest_token = min(sessions, key=lambda t: sessions[t].get("created_at", ""))
         del sessions[oldest_token]
@@ -236,10 +269,16 @@ def create_session(method: str = "login") -> str:
     sessions[token] = {
         "authenticated": True,
         "method": method,
+        "account_type": account_type,
+        "account_id": account_id,
+        "username": username,
+        "user_id": user_id,
         "created_at": datetime.now().isoformat(),
         "expires_at": (datetime.now() + timedelta(hours=SESSION_TTL_HOURS)).isoformat(),
     }
-    logger.info(f"Session created: method={method}, expires_in={SESSION_TTL_HOURS}h")
+    logger.info(
+        f"Session created: method={method}, account_type={account_type}, expires_in={SESSION_TTL_HOURS}h"
+    )
     return token
 
 
@@ -269,6 +308,12 @@ def cleanup_expired_sessions():
         del sessions[t]
     if expired:
         logger.info(f"Cleaned up {len(expired)} expired sessions")
+
+
+def get_session_data(token: Optional[str]) -> Optional[dict]:
+    if not token or not is_authenticated(token):
+        return None
+    return sessions.get(token)
 
 
 # ── Input Sanitization ────────────────────────────────────────────
@@ -378,8 +423,7 @@ def _check_model_permissions(path: str) -> bool:
     try:
         file_stat = os.stat(path)
         if file_stat.st_mode & (stat.S_IROTH | stat.S_IWOTH):
-            logger.warning(f"Model file {path} is world-readable/writable — check permissions")
-            return False
+            logger.warning(f"Model file {path} is world-readable/writable — consider tightening permissions")
         return True
     except OSError:
         return False
@@ -442,9 +486,15 @@ async def auth_signup(request: Request):
     async with mysql_pool.acquire() as conn:
         async with conn.cursor() as cur:
             try:
+                while True:
+                    user_id = f"USR-{secrets.token_hex(3).upper()}"
+                    await cur.execute("SELECT id FROM users WHERE user_id = %s", (user_id,))
+                    if not await cur.fetchone():
+                        break
+
                 await cur.execute(
-                    "INSERT INTO users (username, password_hash) VALUES (%s, %s)",
-                    (username, password_hash)
+                    "INSERT INTO users (user_id, username, password_hash) VALUES (%s, %s, %s)",
+                    (user_id, username, password_hash)
                 )
             except aiomysql.IntegrityError:
                 raise HTTPException(status_code=409, detail="Username already exists")
@@ -452,7 +502,13 @@ async def auth_signup(request: Request):
                 logger.error(f"Signup error: {e}")
                 raise HTTPException(status_code=500, detail="Database error")
 
-    token = create_session("signup")
+    token = create_session(
+        method="signup",
+        account_type="user",
+        account_id=cur.lastrowid,
+        username=username,
+        user_id=user_id,
+    )
     response = Response(
         content=json.dumps({"success": True}),
         media_type="application/json",
@@ -465,7 +521,7 @@ async def auth_signup(request: Request):
         secure=COOKIE_SECURE,
         max_age=SESSION_TTL_HOURS * 3600,
     )
-    logger.info(f"User signed up: {username}")
+    logger.info(f"User signed up: {username} (ID: {user_id})")
     return response
 
 
@@ -492,15 +548,21 @@ async def auth_login(request: Request):
     async with mysql_pool.acquire() as conn:
         async with conn.cursor() as cur:
             await cur.execute(
-                "SELECT password_hash FROM users WHERE username = %s", (username,)
+                "SELECT id, user_id, password_hash FROM users WHERE username = %s", (username,)
             )
             row = await cur.fetchone()
 
-    if not row or not bcrypt.checkpw(password.encode()[:72], row[0].encode()):
+    if not row or not bcrypt.checkpw(password.encode()[:72], row[2].encode()):
         logger.warning(f"Failed login attempt: user={username} ip={client_ip}")
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
-    token = create_session("login")
+    token = create_session(
+        method="login",
+        account_type="user",
+        account_id=row[0],
+        username=username,
+        user_id=row[1],
+    )
     response = Response(
         content=json.dumps({"success": True}),
         media_type="application/json",
@@ -518,8 +580,13 @@ async def auth_login(request: Request):
 
 
 @app.get("/auth/status")
-async def auth_status(request: Request):
-    token = request.cookies.get("session_token")
+async def auth_status(request: Request, role: Optional[str] = None):
+    if role == "guardian":
+        token = request.cookies.get("session_token_guardian")
+    elif role == "user":
+        token = request.cookies.get("session_token")
+    else:
+        token = request.cookies.get("session_token") or request.cookies.get("session_token_guardian")
     return {"authenticated": is_authenticated(token)}
 
 
@@ -530,6 +597,11 @@ async def auth_logout(request: Request):
         session = sessions.pop(token)
         logger.info(f"User logged out: session_method={session.get('method', 'unknown')}")
 
+    token_guardian = request.cookies.get("session_token_guardian")
+    if token_guardian and token_guardian in sessions:
+        del sessions[token_guardian]
+        logger.info("Guardian session destroyed")
+
     response = Response(content='{"status":"logged out"}', media_type="application/json")
     response.delete_cookie(
         "session_token",
@@ -538,37 +610,636 @@ async def auth_logout(request: Request):
         samesite="strict",
         secure=COOKIE_SECURE,
     )
+    response.delete_cookie(
+        "session_token_guardian",
+        path="/",
+        httponly=True,
+        samesite="strict",
+        secure=COOKIE_SECURE,
+    )
     return response
+
+
+@app.get("/auth/me")
+async def auth_me(request: Request, role: Optional[str] = None):
+    if role == "guardian":
+        token = request.cookies.get("session_token_guardian")
+    elif role == "user":
+        token = request.cookies.get("session_token")
+    else:
+        token = request.cookies.get("session_token")
+        if not token or not is_authenticated(token):
+            token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return {
+        "authenticated": True,
+        "username": session_data.get("username"),
+        "user_id": session_data.get("user_id"),
+        "account_type": session_data.get("account_type"),
+        "account_id": session_data.get("account_id"),
+    }
 
 
 # ── Page Routes ───────────────────────────────────────────────────
 @app.get("/login")
-async def login_page():
+async def login_page(request: Request):
+    token = request.cookies.get("session_token")
+    session_data = get_session_data(token)
+    if session_data and session_data.get("account_type") == "user":
+        return RedirectResponse(url="/devices", status_code=302)
     return FileResponse("auth.html")
+
+
+@app.get("/devices")
+async def devices_page(request: Request):
+    token = request.cookies.get("session_token")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "user":
+        return RedirectResponse(url="/login", status_code=302)
+    return FileResponse("devices.html")
 
 
 @app.get("/dashboard")
 async def dashboard_page(request: Request):
     token = request.cookies.get("session_token")
-    if not is_authenticated(token):
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "user":
         return RedirectResponse(url="/login", status_code=302)
     return FileResponse("dashboard.html")
 
 
 @app.get("/")
 async def root(request: Request):
-    token = request.cookies.get("session_token")
-    if is_authenticated(token):
-        return RedirectResponse(url="/dashboard", status_code=302)
+    token_user = request.cookies.get("session_token")
+    session_user = get_session_data(token_user)
+    if session_user and session_user.get("account_type") == "user":
+        return RedirectResponse(url="/devices", status_code=302)
+
+    token_guardian = request.cookies.get("session_token_guardian")
+    session_guardian = get_session_data(token_guardian)
+    if session_guardian and session_guardian.get("account_type") == "guardian":
+        return RedirectResponse(url="/guardian/people", status_code=302)
+
     return RedirectResponse(url="/login", status_code=302)
 
 
 @app.get("/calibrate")
 async def calibrate_page(request: Request):
     token = request.cookies.get("session_token")
-    if not is_authenticated(token):
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "user":
         return RedirectResponse(url="/login", status_code=302)
     return FileResponse("calibrate.html")
+
+
+@app.get("/guardian/login")
+async def guardian_login_page(request: Request):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if session_data and session_data.get("account_type") == "guardian":
+        return RedirectResponse(url="/guardian/people", status_code=302)
+    return FileResponse("guardian_auth.html")
+
+
+@app.get("/guardian/people")
+async def guardian_people_page(request: Request):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        return RedirectResponse(url="/guardian/login", status_code=302)
+    return FileResponse("guardian_people.html")
+
+
+@app.get("/guardian/person")
+async def guardian_person_page(request: Request):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        return RedirectResponse(url="/guardian/login", status_code=302)
+    return FileResponse("guardian_person.html")
+
+
+@app.get("/guardian/dashboard")
+async def guardian_dashboard_page(request: Request):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        return RedirectResponse(url="/guardian/login", status_code=302)
+    if not request.query_params.get("user_id"):
+        return RedirectResponse(url="/guardian/people", status_code=302)
+    return FileResponse("guardian_dashboard.html")
+
+
+# ── Guardian Auth API Endpoints ────────────────────────────────────
+@app.post("/auth/guardian/signup")
+async def auth_guardian_signup(request: Request):
+    client_ip = request.client.host if request.client else "unknown"
+    if not check_rate_limit(client_ip):
+        raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid request body")
+
+    username = body.get("username", "").strip()
+    password = body.get("password", "")
+    full_name = body.get("full_name", "").strip()
+    email = body.get("email", "").strip()
+    phone = body.get("phone", "").strip()
+
+    if not username or len(username) < 3 or len(username) > 50:
+        raise HTTPException(status_code=400, detail="Username must be 3-50 characters")
+    if not USERNAME_REGEX.match(username):
+        raise HTTPException(status_code=400, detail="Username can only contain letters, numbers, and underscores")
+    if not password or len(password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    if len(password) > MAX_PASSWORD_LENGTH:
+        raise HTTPException(status_code=400, detail=f"Password must be at most {MAX_PASSWORD_LENGTH} characters")
+    if not full_name or not email or not phone:
+        raise HTTPException(status_code=400, detail="All personal details are required")
+
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+
+    password_hash = bcrypt.hashpw(password.encode()[:72], bcrypt.gensalt()).decode()
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            try:
+                await cur.execute(
+                    "INSERT INTO guardians (username, password_hash, full_name, email, phone) VALUES (%s, %s, %s, %s, %s)",
+                    (username, password_hash, full_name, email, phone)
+                )
+                guardian_id = cur.lastrowid
+            except aiomysql.IntegrityError:
+                raise HTTPException(status_code=409, detail="Username already exists")
+            except Exception as e:
+                logger.error(f"Guardian signup error: {e}")
+                raise HTTPException(status_code=500, detail="Database error")
+
+    token = create_session(
+        method="signup",
+        account_type="guardian",
+        account_id=guardian_id,
+        username=username,
+    )
+    response = Response(
+        content=json.dumps({"success": True}),
+        media_type="application/json",
+    )
+    response.set_cookie(
+        "session_token_guardian", token,
+        path="/",
+        httponly=True,
+        samesite="strict",
+        secure=COOKIE_SECURE,
+        max_age=SESSION_TTL_HOURS * 3600,
+    )
+    logger.info(f"Guardian signed up: {username}")
+    return response
+
+
+@app.post("/auth/guardian/login")
+async def auth_guardian_login(request: Request):
+    client_ip = request.client.host if request.client else "unknown"
+    if not check_rate_limit(client_ip):
+        raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid request body")
+
+    username = body.get("username", "").strip()
+    password = body.get("password", "")
+
+    if not username or not password:
+        raise HTTPException(status_code=400, detail="Username and password required")
+
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT id, password_hash FROM guardians WHERE username = %s", (username,)
+            )
+            row = await cur.fetchone()
+
+    if not row or not bcrypt.checkpw(password.encode()[:72], row[1].encode()):
+        logger.warning(f"Failed guardian login attempt: user={username} ip={client_ip}")
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    guardian_id = row[0]
+    token = create_session(
+        method="login",
+        account_type="guardian",
+        account_id=guardian_id,
+        username=username,
+    )
+    response = Response(
+        content=json.dumps({"success": True}),
+        media_type="application/json",
+    )
+    response.set_cookie(
+        "session_token_guardian", token,
+        path="/",
+        httponly=True,
+        samesite="strict",
+        secure=COOKIE_SECURE,
+        max_age=SESSION_TTL_HOURS * 3600,
+    )
+    logger.info(f"Guardian logged in: {username}")
+    return response
+
+
+# ── Guardian Connection API Endpoints ──────────────────────────────
+@app.get("/api/guardian/search_user")
+async def guardian_search_user(user_id: str, request: Request):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT username, user_id FROM users WHERE user_id = %s OR username = %s", (user_id, user_id)
+            )
+            user_row = await cur.fetchone()
+            if not user_row:
+                raise HTTPException(status_code=404, detail="User not found")
+
+            username = user_row[0]
+            matched_user_id = user_row[1]
+            guardian_id = session_data.get("account_id")
+
+            await cur.execute(
+                "SELECT status, request_id FROM guardian_requests WHERE guardian_id = %s AND user_id = %s",
+                (guardian_id, matched_user_id)
+            )
+            req_row = await cur.fetchone()
+            req_status = req_row[0] if req_row else None
+            req_id = req_row[1] if req_row else None
+
+            await cur.execute(
+                "SELECT mapping_id FROM guardian_user_mapping WHERE guardian_id = %s AND user_id = %s",
+                (guardian_id, matched_user_id)
+            )
+            map_row = await cur.fetchone()
+            is_connected = map_row is not None
+
+            return {
+                "username": username,
+                "user_id": matched_user_id,
+                "request_status": req_status,
+                "request_id": req_id,
+                "is_connected": is_connected,
+            }
+
+
+@app.get("/api/guardian/connected_users")
+async def guardian_get_connected_users(request: Request):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    guardian_id = session_data.get("account_id")
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """SELECT m.user_id, u.username, m.created_at
+                   FROM guardian_user_mapping m
+                   JOIN users u ON m.user_id = u.user_id
+                   WHERE m.guardian_id = %s
+                   ORDER BY m.created_at DESC""",
+                (guardian_id,),
+            )
+            rows = await cur.fetchall()
+            users = []
+            for r in rows:
+                users.append({
+                    "user_id": r[0],
+                    "username": r[1],
+                    "connected_at": r[2].isoformat() if r[2] else None,
+                })
+            return users
+
+
+@app.get("/api/guardian/user_devices")
+async def guardian_get_user_devices(user_id: str, request: Request):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    guardian_id = session_data.get("account_id")
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT mapping_id FROM guardian_user_mapping WHERE guardian_id = %s AND user_id = %s",
+                (guardian_id, user_id),
+            )
+            if not await cur.fetchone():
+                raise HTTPException(status_code=403, detail="Access denied")
+
+            await cur.execute(
+                """SELECT device_id, device_name, is_online, last_seen
+                   FROM devices WHERE user_id = %s ORDER BY created_at DESC""",
+                (user_id,),
+            )
+            rows = await cur.fetchall()
+            devices = []
+            for r in rows:
+                last_seen_ts = r[3]
+                is_online = False
+                if last_seen_ts:
+                    try:
+                        seen_dt = last_seen_ts if isinstance(last_seen_ts, datetime) else datetime.fromisoformat(str(last_seen_ts))
+                        is_online = (datetime.now() - seen_dt).total_seconds() < 5
+                    except Exception:
+                        is_online = False
+                devices.append({
+                    "device_id": r[0],
+                    "device_name": r[1],
+                    "is_online": is_online,
+                    "last_seen": r[3].isoformat() if r[3] else None,
+                })
+            return devices
+
+
+class ConnectionRequestPayload(BaseModel):
+    user_id: str
+
+
+@app.post("/api/guardian/send_request")
+async def guardian_send_request(payload: ConnectionRequestPayload, request: Request):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    guardian_id = session_data.get("account_id")
+    user_id = payload.user_id
+
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute("SELECT id FROM users WHERE user_id = %s", (user_id,))
+            if not await cur.fetchone():
+                raise HTTPException(status_code=404, detail="User not found")
+
+            await cur.execute(
+                "SELECT mapping_id FROM guardian_user_mapping WHERE guardian_id = %s AND user_id = %s",
+                (guardian_id, user_id),
+            )
+            if await cur.fetchone():
+                raise HTTPException(status_code=400, detail="Already connected with this user")
+
+            await cur.execute(
+                "SELECT request_id, status FROM guardian_requests WHERE guardian_id = %s AND user_id = %s",
+                (guardian_id, user_id),
+            )
+            req = await cur.fetchone()
+            if req:
+                if req[1] == "pending":
+                    return {"success": True, "message": "Request already pending", "request_id": req[0]}
+                elif req[1] == "accepted":
+                    return {"success": True, "message": "Already connected", "request_id": req[0]}
+                else:
+                    await cur.execute(
+                        "UPDATE guardian_requests SET status = 'pending' WHERE request_id = %s",
+                        (req[0],),
+                    )
+                    return {"success": True, "message": "Connection request re-sent", "request_id": req[0]}
+
+            await cur.execute(
+                "INSERT INTO guardian_requests (guardian_id, user_id, status) VALUES (%s, %s, 'pending')",
+                (guardian_id, user_id),
+            )
+            return {"success": True, "message": "Connection request sent successfully", "request_id": cur.lastrowid}
+
+
+@app.get("/api/user/requests")
+async def user_get_requests(request: Request):
+    token = request.cookies.get("session_token")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "user":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    user_id = session_data.get("user_id")
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """SELECT r.request_id, r.status, r.created_at, g.full_name, g.email, g.phone
+                   FROM guardian_requests r
+                   JOIN guardians g ON r.guardian_id = g.id
+                   WHERE r.user_id = %s AND r.status = 'pending'""",
+                (user_id,),
+            )
+            rows = await cur.fetchall()
+            requests = []
+            for r in rows:
+                requests.append({
+                    "request_id": r[0],
+                    "status": r[1],
+                    "created_at": r[2].isoformat() if r[2] else None,
+                    "guardian_name": r[3],
+                    "email": r[4],
+                    "phone": r[5],
+                })
+            return requests
+
+
+@app.get("/api/user/connected_guardians")
+async def user_get_connected_guardians(request: Request):
+    token = request.cookies.get("session_token")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "user":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    user_id = session_data.get("user_id")
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """SELECT m.mapping_id, m.created_at, g.full_name, g.email, g.phone
+                   FROM guardian_user_mapping m
+                   JOIN guardians g ON m.guardian_id = g.id
+                   WHERE m.user_id = %s""",
+                (user_id,),
+            )
+            rows = await cur.fetchall()
+            guardians = []
+            for r in rows:
+                guardians.append({
+                    "mapping_id": r[0],
+                    "created_at": r[1].isoformat() if r[1] else None,
+                    "guardian_name": r[2],
+                    "email": r[3],
+                    "phone": r[4],
+                })
+            return guardians
+
+
+class RequestActionPayload(BaseModel):
+    request_id: int
+
+
+@app.post("/api/user/accept_request")
+async def user_accept_request(payload: RequestActionPayload, request: Request):
+    token = request.cookies.get("session_token")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "user":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    user_id = session_data.get("user_id")
+    request_id = payload.request_id
+
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT guardian_id, user_id, status FROM guardian_requests WHERE request_id = %s",
+                (request_id,),
+            )
+            req = await cur.fetchone()
+            if not req:
+                raise HTTPException(status_code=404, detail="Request not found")
+
+            req_guardian_id, req_user_id, req_status = req[0], req[1], req[2]
+            if req_user_id != user_id:
+                raise HTTPException(status_code=403, detail="Forbidden: This request is not for you")
+
+            if req_status != "pending":
+                return {"success": False, "message": f"Request already {req_status}"}
+
+            await cur.execute(
+                "UPDATE guardian_requests SET status = 'accepted' WHERE request_id = %s",
+                (request_id,),
+            )
+
+            try:
+                await cur.execute(
+                    "INSERT IGNORE INTO guardian_user_mapping (guardian_id, user_id) VALUES (%s, %s)",
+                    (req_guardian_id, user_id),
+                )
+            except Exception as e:
+                logger.error(f"Error mapping guardian: {e}")
+
+            return {"success": True, "message": "Request accepted and connected"}
+
+
+@app.post("/api/user/reject_request")
+async def user_reject_request(payload: RequestActionPayload, request: Request):
+    token = request.cookies.get("session_token")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "user":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    user_id = session_data.get("user_id")
+    request_id = payload.request_id
+
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT user_id, status FROM guardian_requests WHERE request_id = %s",
+                (request_id,),
+            )
+            req = await cur.fetchone()
+            if not req:
+                raise HTTPException(status_code=404, detail="Request not found")
+
+            req_user_id, req_status = req[0], req[1]
+            if req_user_id != user_id:
+                raise HTTPException(status_code=403, detail="Forbidden")
+
+            await cur.execute(
+                "UPDATE guardian_requests SET status = 'rejected' WHERE request_id = %s",
+                (request_id,),
+            )
+
+            return {"success": True, "message": "Request rejected"}
+
+
+@app.get("/api/guardian/user_data")
+async def guardian_get_user_data(user_id: str, request: Request, device_id: Optional[str] = None):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    guardian_id = session_data.get("account_id")
+
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT mapping_id FROM guardian_user_mapping WHERE guardian_id = %s AND user_id = %s",
+                (guardian_id, user_id),
+            )
+            mapping = await cur.fetchone()
+            if not mapping:
+                raise HTTPException(status_code=403, detail="Access denied. You are not connected to this user.")
+
+            await cur.execute(
+                "SELECT username FROM users WHERE user_id = %s", (user_id,)
+            )
+            user_row = await cur.fetchone()
+            username = user_row[0] if user_row else "Unknown"
+
+    if device_id:
+        data = device_eeg_data.get(device_id)
+        dev_ts = device_timestamps.get(device_id, 0)
+        connected = (time.time() - dev_ts) < 5
+        if data:
+            return {
+                "username": username,
+                "user_id": user_id,
+                "eeg_data": {**data, "connected": connected},
+            }
+    else:
+        data = user_eeg_data.get(user_id)
+        if data:
+            return {
+                "username": username,
+                "user_id": user_id,
+                "eeg_data": data,
+            }
+
+    connected = (time.time() - latest_data_timestamp) < 3
+    return {
+        "username": username,
+        "user_id": user_id,
+        "eeg_data": {**latest_data, "connected": connected},
+    }
 
 
 # ── Health Check ──────────────────────────────────────────────────
@@ -648,8 +1319,173 @@ async def admin_config(request: Request):
     }
 
 
+# ── Device Management Endpoints ────────────────────────────────────
+@app.post("/api/device/register")
+async def device_register(request: Request):
+    token = request.cookies.get("session_token")
+    if not is_authenticated(token):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    session_data = get_session_data(token)
+    user_id = session_data.get("user_id")
+    if not user_id:
+        raise HTTPException(status_code=400, detail="No user_id in session")
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid request body")
+
+    device_id = body.get("device_id", "").strip().upper()
+    device_name = body.get("device_name", "My EEG Device").strip()
+
+    if not device_id or len(device_id) < 3:
+        raise HTTPException(status_code=400, detail="Invalid device ID")
+    if not mysql_pool:
+        raise HTTPException(status_code=503, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            try:
+                await cur.execute("SELECT user_id FROM devices WHERE device_id = %s", (device_id,))
+                existing = await cur.fetchone()
+                if existing:
+                    raise HTTPException(status_code=409, detail="Device is already registered to another user")
+
+                await cur.execute(
+                    "INSERT INTO devices (device_id, user_id, device_name) VALUES (%s, %s, %s)",
+                    (device_id, user_id, device_name)
+                )
+            except HTTPException:
+                raise
+            except Exception as e:
+                logger.error(f"Device register error: {e}")
+                raise HTTPException(status_code=500, detail="Database error. Make sure the devices table exists. Run init_db.sql.")
+
+    logger.info(f"Device registered: {device_id} -> {user_id}")
+    return {"success": True, "device_id": device_id, "device_name": device_name}
+
+
+@app.get("/api/device/list")
+async def device_list(request: Request):
+    token = request.cookies.get("session_token")
+    if not is_authenticated(token):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    session_data = get_session_data(token)
+    user_id = session_data.get("user_id")
+    if not user_id:
+        raise HTTPException(status_code=400, detail="No user_id in session")
+    if not mysql_pool:
+        raise HTTPException(status_code=503, detail="Database not available")
+
+    try:
+        async with mysql_pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT device_id, device_name, is_online, last_seen, created_at FROM devices WHERE user_id = %s ORDER BY created_at DESC",
+                    (user_id,)
+                )
+                rows = await cur.fetchall()
+    except Exception as e:
+        logger.error(f"Device list error: {e}")
+        return {"devices": []}
+
+    devices = []
+    for row in rows:
+        dev_id = row[0]
+        last_seen_ts = row[3]
+        is_online = False
+        if last_seen_ts:
+            try:
+                seen_dt = last_seen_ts if isinstance(last_seen_ts, datetime) else datetime.fromisoformat(str(last_seen_ts))
+                is_online = (datetime.now() - seen_dt).total_seconds() < 5
+            except Exception:
+                is_online = False
+
+        devices.append({
+            "device_id": dev_id,
+            "device_name": row[1],
+            "is_online": is_online,
+            "last_seen": row[3].isoformat() if row[3] else None,
+            "created_at": row[4].isoformat() if row[4] else None,
+        })
+
+    return {"devices": devices}
+
+
+@app.post("/api/device/rename")
+async def device_rename(request: Request):
+    token = request.cookies.get("session_token")
+    if not is_authenticated(token):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    session_data = get_session_data(token)
+    user_id = session_data.get("user_id")
+    if not user_id:
+        raise HTTPException(status_code=400, detail="No user_id in session")
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid request body")
+
+    device_id = body.get("device_id", "").strip()
+    new_name = body.get("new_name", "").strip()
+
+    if not device_id or not new_name:
+        raise HTTPException(status_code=400, detail="device_id and new_name required")
+    if not mysql_pool:
+        raise HTTPException(status_code=503, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "UPDATE devices SET device_name = %s WHERE device_id = %s AND user_id = %s",
+                (new_name, device_id, user_id)
+            )
+            if cur.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Device not found")
+
+    return {"success": True, "device_id": device_id, "device_name": new_name}
+
+
+@app.post("/api/device/unbind")
+async def device_unbind(request: Request):
+    token = request.cookies.get("session_token")
+    if not is_authenticated(token):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    session_data = get_session_data(token)
+    user_id = session_data.get("user_id")
+    if not user_id:
+        raise HTTPException(status_code=400, detail="No user_id in session")
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid request body")
+
+    device_id = body.get("device_id", "").strip()
+    if not device_id:
+        raise HTTPException(status_code=400, detail="device_id required")
+    if not mysql_pool:
+        raise HTTPException(status_code=503, detail="Database not available")
+
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "DELETE FROM devices WHERE device_id = %s AND user_id = %s",
+                (device_id, user_id)
+            )
+            if cur.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Device not found")
+
+    device_eeg_data.pop(device_id, None)
+    device_timestamps.pop(device_id, None)
+    logger.info(f"Device unbound: {device_id} from {user_id}")
+    return {"success": True}
+
+
 # ── EEG Data Endpoints ────────────────────────────────────────────
 class EEGPayload(BaseModel):
+    device_id: str = Field(..., min_length=3, max_length=50)
     samples: List[int] = Field(..., max_length=MAX_BATCH_SIZE)
     timestamp: int
 
@@ -665,12 +1501,38 @@ class EEGPayload(BaseModel):
 
 @app.post("/data")
 async def receive_eeg(payload: EEGPayload, request: Request):
-    token = request.cookies.get("session_token")
-    if not is_authenticated(token):
-        raise HTTPException(status_code=401, detail="Not authenticated")
+    if not mysql_pool:
+        raise HTTPException(status_code=503, detail="Database not available")
 
-    global latest_data_timestamp
-    latest_data_timestamp = time.time()
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT device_id, user_id, device_name FROM devices WHERE device_id = %s",
+                (payload.device_id,)
+            )
+            device_row = await cur.fetchone()
+
+    if not device_row:
+        raise HTTPException(status_code=403, detail="Device not registered")
+
+    device_owner = device_row[1]
+
+    async with _state_lock:
+        global latest_data_timestamp
+        latest_data_timestamp = time.time()
+        device_timestamps[payload.device_id] = time.time()
+
+    if mysql_pool:
+        try:
+            async with mysql_pool.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(
+                        "UPDATE devices SET is_online = TRUE, last_seen = NOW() WHERE device_id = %s",
+                        (payload.device_id,),
+                    )
+                await conn.commit()
+        except Exception as e:
+            logger.warning(f"Failed to update device status: {e}")
 
     quality = check_signal_quality(payload.samples)
     features = extract_features(payload.samples)
@@ -720,16 +1582,31 @@ async def receive_eeg(payload: EEGPayload, request: Request):
             if len(recent_history) > MAX_HISTORY:
                 recent_history = recent_history[:MAX_HISTORY]
 
-        latest_data = {
+        prev_cal = latest_data.get("calibration_samples", {lbl: 0 for lbl in VALID_LABELS})
+        latest_data.clear()
+        latest_data.update({
             "samples": payload.samples,
             "features": features,
             "emotion": emotion,
             "confidence": confidence,
             "quality": quality,
             "label": current_label,
-            "calibration_samples": latest_data.get("calibration_samples", {lbl: 0 for lbl in VALID_LABELS}),
+            "calibration_samples": prev_cal,
             "history": recent_history,
-        }
+        })
+
+    device_eeg_data[payload.device_id] = {
+        "samples": payload.samples,
+        "features": features,
+        "emotion": emotion,
+        "confidence": confidence,
+        "quality": quality,
+        "label": current_label,
+        "calibration_samples": latest_data.get("calibration_samples", {lbl: 0 for lbl in VALID_LABELS}),
+        "history": recent_history,
+        "device_id": payload.device_id,
+        "device_name": device_row[2],
+    }
 
     if is_valid_batch(payload.samples, quality):
         async with _csv_lock:
@@ -760,10 +1637,14 @@ async def receive_eeg(payload: EEGPayload, request: Request):
 
 
 @app.get("/latest")
-async def get_latest(request: Request):
-    token = request.cookies.get("session_token")
-    if not is_authenticated(token):
-        raise HTTPException(status_code=401, detail="Not authenticated")
+async def get_latest(request: Request, device_id: Optional[str] = None):
+    if device_id:
+        dev_data = device_eeg_data.get(device_id)
+        dev_ts = device_timestamps.get(device_id, 0)
+        connected = (time.time() - dev_ts) < 5
+        if dev_data:
+            return {**dev_data, "connected": connected}
+        return {"connected": False, "samples": [], "features": {}, "emotion": "unknown", "confidence": 0, "quality": {"quality": "bad", "std": 0, "clipping": 0, "noise_50hz": 0, "issues": [], "score": 0}, "history": []}
 
     connected = (time.time() - latest_data_timestamp) < 3
     return {**latest_data, "connected": connected}

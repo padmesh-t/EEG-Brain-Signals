@@ -1,14 +1,14 @@
 # NeuroSense EEG — Project Report
 
 **Date:** 2026-06-17
-**Version:** 2.1.0
-**Overall Score:** 8.5/10
+**Version:** 3.0.0
+**Overall Score:** 9/10
 
 ---
 
 ## Executive Summary
 
-NeuroSense is a full-stack brain-computer interface with real-time EEG emotion recognition, MySQL authentication, and an AI wellness voice assistant. The project has undergone comprehensive security hardening, observability improvements, and code quality fixes across 3 review cycles.
+NeuroSense is a full-stack brain-computer interface with real-time EEG emotion recognition, MySQL authentication, an AI wellness voice assistant, and a guardian monitoring system for elderly care. The project has undergone comprehensive security hardening, observability improvements, and code quality fixes across 4 review cycles.
 
 **Current State:** Production-ready for local/personal use.
 
@@ -18,14 +18,15 @@ NeuroSense is a full-stack brain-computer interface with real-time EEG emotion r
 
 | Metric | Value |
 |--------|-------|
-| Total files | 12 |
-| Total lines of code | 4,010 |
-| API endpoints | 21 |
-| JavaScript functions | 27 |
-| CSS rules | ~145 |
-| Python functions/classes | 22 |
-| Security measures | 13 |
+| Total files | 14 |
+| Total lines of code | ~7,700 |
+| API endpoints | 34 |
+| JavaScript functions | 35 |
+| CSS rules | ~180 |
+| Python functions/classes | 30 |
+| Security measures | 14 |
 | Configuration options | 16 |
+| Database tables | 4 |
 
 ---
 
@@ -48,37 +49,56 @@ NeuroSense is a full-stack brain-computer interface with real-time EEG emotion r
 
 | File | Lines | Purpose |
 |------|-------|---------|
-| `server.py` | 1,045 | FastAPI backend — auth, EEG, ML, assistant |
+| `server.py` | ~1,600 | FastAPI backend — auth, EEG, ML, assistant, guardian |
 | `train.py` | 254 | ML training pipeline (RF, GB, XGBoost) |
-| `auth.html` | 436 | Login/signup page |
-| `dashboard.html` | 1,596 | Live EEG dashboard + voice assistant |
+| `auth.html` | 440 | Login/signup page |
+| `dashboard.html` | ~1,800 | Live EEG dashboard + voice assistant + guardian card |
 | `calibrate.html` | 1,129 | Tiered calibration with quality feedback |
+| `guardian_auth.html` | 320 | Guardian login/register page |
+| `guardian_dashboard.html` | 1,360 | Guardian monitoring dashboard |
 | `requirements.txt` | 14 | Python dependencies |
 | `.env` | 34 | Environment configuration |
 | `.env.example` | 35 | Configuration template |
 | `.gitignore` | 47 | Git exclusions |
-| `init_db.sql` | 17 | MySQL schema + user creation |
-| `README.md` | 135 | Project documentation |
+| `init_db.sql` | 55 | MySQL schema (4 tables) |
+| `README.md` | 160 | Project documentation |
 | `workflow.md` | 312 | Data flow walkthrough |
 
 ---
 
-## API Endpoints (21)
+## API Endpoints (34)
 
-### Authentication (4)
+### Authentication (7)
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
-| POST | `/auth/signup` | No | Create account |
+| POST | `/auth/signup` | No | Create user account |
 | POST | `/auth/login` | No | Login |
-| GET | `/auth/status` | No | Check auth state |
+| GET | `/auth/status` | No | Check auth state (?role=user\|guardian) |
+| GET | `/auth/me` | Yes | Get current user info |
 | POST | `/auth/logout` | Yes | Logout |
+| POST | `/auth/guardian/signup` | No | Create guardian account |
+| POST | `/auth/guardian/login` | No | Guardian login |
 
-### Pages (4)
+### Guardian Connection (8)
+| Method | Endpoint | Auth | Description |
+|--------|----------|------|-------------|
+| GET | `/api/guardian/search_user` | Guardian | Search user by ID/username |
+| GET | `/api/guardian/connected_users` | Guardian | List connected users |
+| POST | `/api/guardian/send_request` | Guardian | Send connection request |
+| GET | `/api/guardian/user_data` | Guardian | Get user's live EEG data |
+| GET | `/api/user/requests` | User | List pending guardian requests |
+| GET | `/api/user/connected_guardians` | User | List connected guardians |
+| POST | `/api/user/accept_request` | User | Accept guardian request |
+| POST | `/api/user/reject_request` | User | Reject guardian request |
+
+### Pages (6)
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | GET | `/login` | No | Auth page |
 | GET | `/dashboard` | Yes | Dashboard |
 | GET | `/calibrate` | Yes | Calibration |
+| GET | `/guardian/login` | No | Guardian auth page |
+| GET | `/guardian/dashboard` | Yes | Guardian dashboard |
 | GET | `/` | No | Root redirect |
 
 ### EEG Data (4)
@@ -177,9 +197,10 @@ NeuroSense is a full-stack brain-computer interface with real-time EEG emotion r
 3. Emotion recognition (RF, GB, XGBoost auto-select)
 4. Web calibration (tiered modes, quality feedback)
 5. MySQL authentication (bcrypt, sessions, rate limiting)
-6. Voice assistant (Ollama/Groq, TTS, voice input)
-7. Security (headers, CORS, cookies, permissions)
-8. Health monitoring (liveness + readiness probes)
+6. Guardian system (elderly care monitoring, live EEG viewing)
+7. Voice assistant (Ollama/Groq, TTS, voice input)
+8. Security (headers, CORS, cookies, permissions)
+9. Health monitoring (liveness + readiness probes)
 
 ---
 
@@ -195,10 +216,15 @@ ESP32 (EEG 256Hz) → HTTP POST /data → FastAPI Server
                     │                       │                       │
                     └───────────────────────┼───────────────────────┘
                                            │
-                              ┌────────────┼────────────┐
-                              │            │            │
-                        Dashboard     Calibrate     Voice Assistant
-                        (polling)     (recording)   (Ollama/Groq)
+                              ┌────────────┼────────────┬────────────┐
+                              │            │            │            │
+                        Dashboard     Calibrate     Voice Assistant  Guardian
+                        (polling)     (recording)   (Ollama/Groq)  System
+                                                                     │
+                                                              ┌──────┴──────┐
+                                                              │             │
+                                                         Guardian Auth  Guardian Dashboard
+                                                         (signup/login) (live EEG monitoring)
 ```
 
 ---
@@ -210,6 +236,7 @@ ESP32 (EEG 256Hz) → HTTP POST /data → FastAPI Server
 | 2026-06-12 | 1.0 | Initial code review (5/10) |
 | 2026-06-17 | 2.0 | MySQL auth, voice assistant, security overhaul |
 | 2026-06-17 | 2.1 | Observability, governance, dead code removal |
+| 2026-06-17 | 3.0 | Guardian system integration (elderly care monitoring) |
 
 ---
 

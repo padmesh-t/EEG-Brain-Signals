@@ -1,0 +1,1249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NeuroSense Live EEG Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #061221;
+      --surface: rgba(10, 22, 42, 0.92);
+      --surface-strong: rgba(7, 15, 29, 0.98);
+      --panel: #0d1f3a;
+      --panel-light: rgba(13, 31, 58, 0.82);
+      --border: rgba(116, 183, 255, 0.16);
+      --text: #e9f4ff;
+      --muted: #8ea6c3;
+      --accent: #56d8ff;
+      --accent-strong: #4ab6ff;
+      --accent-soft: #2b8bf2;
+      --good: #48d8a4;
+      --warn: #f7b64c;
+      --bad: #ff6b7f;
+      --alpha: #56d8ff;
+      --beta: #7d8bff;
+      --theta: #5be9cd;
+      --delta: #8db6ed;
+      --gamma: #c59bff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Inter', sans-serif;
+      color: var(--text);
+      background: radial-gradient(circle at top left, rgba(86, 216, 255, 0.08), transparent 30%),
+        radial-gradient(circle at bottom right, rgba(74, 182, 255, 0.05), transparent 28%),
+        linear-gradient(180deg, #061221 0%, #030911 100%);
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: linear-gradient(90deg, rgba(255,255,255,.02) 1px, transparent 1px),
+        linear-gradient(rgba(255,255,255,.02) 1px, transparent 1px);
+      background-size: 42px 42px;
+      opacity: 0.14;
+      pointer-events: none;
+    }
+
+    .page {
+      position: relative;
+      z-index: 1;
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 28px 24px 40px;
+    }
+
+    .page-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 18px;
+      margin-bottom: 24px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .brand-icon {
+      width: 52px;
+      height: 52px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, rgba(86, 216, 255, 0.9), rgba(74, 182, 255, 0.85));
+      display: grid;
+      place-items: center;
+      box-shadow: 0 20px 60px rgba(86, 216, 255, 0.15);
+    }
+
+    .brand-icon span {
+      font-size: 24px;
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .brand-title {
+      display: grid;
+      gap: 6px;
+    }
+
+    .brand-title h1 {
+      margin: 0;
+      font-size: clamp(24px, 2vw, 34px);
+      letter-spacing: -0.04em;
+      background: linear-gradient(135deg, #fff, #56d8ff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand-subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+      max-width: 560px;
+      line-height: 1.6;
+    }
+
+    .status-summary {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      border-radius: 999px;
+      padding: 10px 16px;
+      font-size: 12px;
+      color: var(--text);
+      background: rgba(255,255,255,.03);
+      border: 1px solid rgba(255,255,255,.05);
+      backdrop-filter: blur(10px);
+    }
+
+    .pill strong {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .logout-btn {
+      padding: 8px 16px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,107,127,.3);
+      background: rgba(255,107,127,.1);
+      color: #ff6b7f;
+      font-family: 'Inter', sans-serif;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .2s ease;
+    }
+
+    .logout-btn:hover {
+      background: rgba(255,107,127,.2);
+      border-color: rgba(255,107,127,.5);
+    }
+
+    .nav-btn {
+      padding: 6px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(86,216,255,.3);
+      background: rgba(86,216,255,.1);
+      color: var(--accent);
+      font-family: 'Inter', sans-serif;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .2s ease;
+      width: fit-content;
+    }
+
+    .nav-btn:hover {
+      background: rgba(86,216,255,.2);
+      border-color: rgba(86,216,255,.5);
+    }
+
+    .card {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      padding: 26px;
+      overflow: hidden;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.01);
+      backdrop-filter: blur(20px);
+    }
+
+    .card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(255,255,255,.01), transparent 28%);
+    }
+
+    .section-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+
+    .section-title h2 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+
+    .section-title p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+      max-width: 500px;
+      line-height: 1.5;
+    }
+
+    .status-badge {
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    /* ── Connection Panel ── */
+    .connection-card {
+      margin-bottom: 24px;
+    }
+
+    .search-row {
+      display: flex;
+      gap: 12px;
+      margin-top: 14px;
+      max-width: 560px;
+    }
+
+    .search-input {
+      flex: 1;
+      padding: 14px 18px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,.03);
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 15px;
+      outline: none;
+      transition: all .2s ease;
+    }
+
+    .search-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 10px rgba(86, 216, 255, 0.15);
+    }
+
+    select.search-input {
+      appearance: none;
+      -webkit-appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238ea6c3' d='M2 4l4 4 4-4'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 14px center;
+      padding-right: 36px;
+      cursor: pointer;
+    }
+
+    select.search-input option {
+      background: #0d1f3a;
+      color: #e9f4ff;
+      padding: 10px;
+    }
+
+    .btn-action {
+      padding: 14px 24px;
+      border-radius: 12px;
+      border: none;
+      background: linear-gradient(135deg, rgba(86, 216, 255, 0.9), rgba(74, 182, 255, 0.85));
+      color: #fff;
+      font-family: 'Inter', sans-serif;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(86, 216, 255, 0.15);
+      transition: all .2s ease;
+    }
+
+    .btn-action:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 12px 32px rgba(86, 216, 255, 0.25);
+    }
+
+    .search-result {
+      margin-top: 18px;
+      padding: 18px;
+      border-radius: 16px;
+      background: rgba(255,255,255,0.02);
+      border: 1px solid rgba(255,255,255,0.04);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .result-info h4 {
+      font-size: 16px;
+      margin-bottom: 4px;
+    }
+
+    .result-info p {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .status-text {
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 8px;
+    }
+
+    .status-text.pending {
+      background: rgba(86, 216, 255, 0.1);
+      color: var(--warn);
+      border: 1px solid rgba(86, 216, 255, 0.2);
+    }
+
+    .status-text.connected {
+      background: rgba(72, 216, 164, 0.1);
+      color: var(--good);
+      border: 1px solid rgba(72, 216, 164, 0.2);
+    }
+
+    .status-text.rejected {
+      background: rgba(255, 107, 127, 0.1);
+      color: var(--bad);
+      border: 1px solid rgba(255, 107, 127, 0.2);
+    }
+
+    /* ── Live Monitoring View ── */
+    .monitoring-view {
+      display: none;
+    }
+
+    .monitoring-view.active {
+      display: block;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 22px;
+    }
+
+    .kpi-card {
+      background: rgba(255,255,255,.03);
+      border: 1px solid rgba(255,255,255,.05);
+      border-radius: 22px;
+      padding: 22px 20px;
+      display: grid;
+      gap: 10px;
+      min-height: 124px;
+      transition: transform .25s ease, border-color .25s ease;
+    }
+
+    .kpi-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(86, 216, 255, 0.3);
+    }
+
+    .kpi-label {
+      text-transform: uppercase;
+      letter-spacing: 1.8px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .kpi-value {
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+
+    .kpi-note {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    .left-stack {
+      display: grid;
+      gap: 20px;
+    }
+
+    .right-stack {
+      display: grid;
+      gap: 20px;
+    }
+
+    .waveview {
+      border-radius: 22px;
+      background: radial-gradient(circle at center, rgba(86, 216, 255, 0.02), transparent 45%),
+        linear-gradient(180deg, rgba(255,255,255,.01), transparent 120%);
+      overflow: hidden;
+      position: relative;
+      height: 340px;
+      display: grid;
+      place-items: center;
+    }
+
+    #waveform-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      border-radius: 22px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .wave-meta {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 20px;
+    }
+
+    .stat-pill {
+      background: rgba(255,255,255,.03);
+      border: 1px solid rgba(255,255,255,.05);
+      border-radius: 18px;
+      padding: 16px 18px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .stat-pill strong {
+      font-size: 16px;
+      display: block;
+      color: var(--text);
+    }
+
+    .stat-pill span {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .wave-tooltip {
+      position: absolute;
+      top: 18px;
+      left: 18px;
+      width: 220px;
+      padding: 14px 16px;
+      background: rgba(7, 15, 29, 0.98);
+      border: 1px solid rgba(86, 216, 255, 0.18);
+      border-radius: 18px;
+      box-shadow: 0 20px 45px rgba(0,0,0,.5);
+      opacity: 0;
+      transform: translateY(-6px);
+      transition: opacity .18s ease, transform .18s ease;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .wave-tooltip.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .wave-tooltip .tooltip-label {
+      font-size: 10px;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .wave-tooltip .tooltip-value {
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .wave-tooltip .tooltip-copy {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .band-grid {
+      display: grid;
+      gap: 14px;
+    }
+
+    .band-line {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      position: relative;
+      cursor: pointer;
+      transition: opacity .25s ease;
+    }
+
+    .band-line:hover {
+      opacity: 0.8;
+    }
+
+    .band-tooltip {
+      position: absolute;
+      bottom: 100%;
+      left: 0;
+      width: 200px;
+      padding: 12px 14px;
+      background: rgba(7, 15, 29, 0.98);
+      border: 1px solid rgba(86, 216, 255, 0.18);
+      border-radius: 14px;
+      box-shadow: 0 20px 45px rgba(0,0,0,.5);
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity .18s ease, transform .18s ease;
+      pointer-events: none;
+      z-index: 2;
+      margin-bottom: 8px;
+    }
+
+    .band-tooltip.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .band-tooltip .tooltip-label {
+      font-size: 10px;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .band-tooltip .tooltip-value {
+      font-size: 12px;
+      color: var(--text);
+      line-height: 1.4;
+    }
+
+    .band-badge {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+
+    .band-title {
+      min-width: 88px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .band-bar {
+      position: relative;
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.05);
+      overflow: hidden;
+    }
+
+    .band-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width .6s ease;
+    }
+
+    .emotion-display {
+      display: grid;
+      justify-items: center;
+      gap: 16px;
+      padding: 20px 0 0;
+    }
+
+    .emotion-avatar {
+      width: 100px;
+      height: 100px;
+      border-radius: 28px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(180deg, rgba(86, 216, 255, 0.16), rgba(74, 182, 255, 0.05));
+      border: 1px solid rgba(86, 216, 255, 0.12);
+    }
+
+    .emotion-avatar span {
+      font-size: 44px;
+    }
+
+    .emotion-name {
+      font-size: 28px;
+      font-weight: 700;
+      margin: 0;
+      letter-spacing: -0.03em;
+    }
+
+    .emotion-detail {
+      font-size: 13px;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.7;
+    }
+
+    .confidence-ring {
+      display: grid;
+      place-items: center;
+      justify-items: center;
+      gap: 10px;
+    }
+
+    .confidence-title {
+      font-size: 12px;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .confidence-value {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .quality-list {
+      display: grid;
+      gap: 12px;
+    }
+
+    .quality-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 16px 18px;
+      border-radius: 18px;
+      background: rgba(255,255,255,.02);
+      border: 1px solid rgba(255,255,255,.05);
+    }
+
+    .quality-label {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .quality-value {
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .history-list {
+      display: grid;
+      gap: 12px;
+      max-height: 280px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .history-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 18px;
+      border-radius: 18px;
+      background: rgba(255,255,255,.02);
+      border: 1px solid rgba(255,255,255,.05);
+      align-items: center;
+    }
+
+    .history-label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 150px;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .history-badge {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--accent);
+      box-shadow: 0 0 16px rgba(86, 216, 255, 0.18);
+    }
+
+    .history-meta {
+      color: var(--muted);
+      font-size: 12px;
+      text-align: right;
+      min-width: 90px;
+    }
+
+    footer {
+      margin-top: 32px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    @media (max-width: 1080px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .main-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 760px) {
+      .page { padding: 18px 16px 30px; }
+      .page-header { align-items: stretch; }
+      .brand { width: 100%; }
+      .status-summary { width: 100%; }
+      .kpi-grid { grid-template-columns: 1fr; }
+      .wave-meta { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="page-header">
+      <div class="brand">
+        <div class="brand-icon">
+          <span style="font-size: 32px;">🧠</span>
+        </div>
+        <div class="brand-title">
+          <h1>NeuroSense EEG Control Center</h1>
+          <p class="brand-subtitle">A clean, modern view for EEG waveform monitoring, band power analysis, and emotion inference.</p>
+        </div>
+      </div>
+      <div class="status-summary">
+        <div class="pill"><span id="status-icon">○</span> <strong id="status-label">Offline</strong></div>
+        <div class="pill">Updated <span id="last-update">--:--:--</span></div>
+        <a id="back-link" href="/guardian/people" class="nav-btn" style="text-decoration:none;">← Back</a>
+        <button class="logout-btn" onclick="logout()">Logout</button>
+      </div>
+    </div>
+
+    <!-- Live Monitoring View (Locked behind approved connection) -->
+    <div class="monitoring-view active" id="monitoring-panel">
+      
+      <!-- Monitoring Header Label -->
+      <div style="margin-bottom: 20px; padding: 12px 20px; background: rgba(72, 216, 164, 0.05); border: 1px solid rgba(72, 216, 164, 0.15); border-radius: 12px; font-size: 14px; font-weight: 500; display: flex; justify-content: space-between; align-items: center;">
+        <span>Currently Monitoring: <strong id="monitored-user-name" style="color: var(--good);">John Doe</strong></span>
+        <span style="font-size: 11px; color: var(--muted); text-transform: uppercase;">Real-Time Updates Active</span>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Signal flow</div>
+          <div class="kpi-value" id="kpi-signal">Disconnected</div>
+          <div class="kpi-note">Live waveform activity and sample throughput.</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Model state</div>
+          <div class="kpi-value" id="kpi-model">Idle</div>
+          <div class="kpi-note">Prediction engine readiness and classification state.</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Confidence</div>
+          <div class="kpi-value" id="kpi-confidence">--%</div>
+          <div class="kpi-note">Model certainty for the last predicted emotion.</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Quality</div>
+          <div class="kpi-value" id="kpi-quality">Unknown</div>
+          <div class="kpi-note">Signal health score and noise classification.</div>
+        </div>
+      </div>
+
+      <div class="main-grid">
+        <div class="left-stack">
+          <div class="card">
+            <div class="section-title">
+              <div>
+                <h2>Live EEG waveform</h2>
+            <p>Inspect the EEG trace in real time. Touch or hover the waveform to expose amplitude and sample details.</p>
+          </div>
+          <div class="status-badge">Live visualization</div>
+            </div>
+            <div class="waveview">
+              <canvas id="waveform-canvas"></canvas>
+              <div class="wave-tooltip" id="wave-tooltip">
+                <div class="tooltip-label">EEG sample</div>
+                <div class="tooltip-value" id="tooltip-value">Amplitude 0</div>
+                <div class="tooltip-copy" id="tooltip-copy">Move over the trace to inspect the waveform.</div>
+              </div>
+            </div>
+            <div class="wave-meta">
+              <div class="stat-pill">
+                <strong id="meta-min">Min 0</strong>
+                <span>Minimum value in the latest batch.</span>
+              </div>
+              <div class="stat-pill">
+                <strong id="meta-max">Max 0</strong>
+                <span>Maximum value in the latest batch.</span>
+              </div>
+              <div class="stat-pill">
+                <strong id="meta-std">Std 0</strong>
+                <span>Standard deviation of waveform variation.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-title">
+              <div>
+                <h2>Signal quality</h2>
+            <p>Noise, clipping and artifact indicators to keep the EEG feed reliable.</p>
+          </div>
+          <div class="status-badge">Quality check</div>
+            </div>
+            <div class="quality-list">
+              <div class="quality-item"><span class="quality-label">Noise 50Hz</span><span id="quality-noise" class="quality-value">--%</span></div>
+              <div class="quality-item"><span class="quality-label">Variance</span><span id="quality-var" class="quality-value">--</span></div>
+              <div class="quality-item"><span class="quality-label">Clipping</span><span id="quality-clip" class="quality-value">--</span></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-title">
+              <div>
+                <h2>Recent activity</h2>
+            <p>Live history of the latest predictions and signal labels.</p>
+          </div>
+          <div class="status-badge">Recent log</div>
+            </div>
+            <div class="history-list" id="history-list">
+              <div class="history-item"><span class="history-label"><span class="history-badge"></span>Waiting for data</span><span class="history-meta">--</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="right-stack">
+          <div class="card">
+            <div class="section-title">
+              <div>
+                <h2>Frequency band powers</h2>
+            <p>Alpha, beta, theta, delta and gamma energy contributions from the live EEG feed.</p>
+          </div>
+          <div class="status-badge">Frequency overview</div>
+            </div>
+            <div class="band-grid">
+              <div class="band-line" data-band="delta">
+                <div class="band-tooltip"><div class="tooltip-label">Delta</div><div class="tooltip-value">0.5-4 Hz · Deep rest and sleep</div></div>
+                <span class="band-badge" style="background: var(--delta);"></span>
+                <span class="band-title">Delta</span>
+                <div class="band-bar"><div id="delta-bar" class="band-fill" style="background: var(--delta); width: 0%"></div></div>
+                <span id="delta-val">0%</span>
+              </div>
+              <div class="band-line" data-band="theta">
+                <div class="band-tooltip"><div class="tooltip-label">Theta</div><div class="tooltip-value">4-8 Hz · Light relaxation and meditation</div></div>
+                <span class="band-badge" style="background: var(--theta);"></span>
+                <span class="band-title">Theta</span>
+                <div class="band-bar"><div id="theta-bar" class="band-fill" style="background: var(--theta); width: 0%"></div></div>
+                <span id="theta-val">0%</span>
+              </div>
+              <div class="band-line" data-band="alpha">
+                <div class="band-tooltip"><div class="tooltip-label">Alpha</div><div class="tooltip-value">8-12 Hz · Relaxed awareness and creativity</div></div>
+                <span class="band-badge" style="background: var(--alpha);"></span>
+                <span class="band-title">Alpha</span>
+                <div class="band-bar"><div id="alpha-bar" class="band-fill" style="background: var(--alpha); width: 0%"></div></div>
+                <span id="alpha-val">0%</span>
+              </div>
+              <div class="band-line" data-band="beta">
+                <div class="band-tooltip"><div class="tooltip-label">Beta</div><div class="tooltip-value">12-30 Hz · Active thinking and focus</div></div>
+                <span class="band-badge" style="background: var(--beta);"></span>
+                <span class="band-title">Beta</span>
+                <div class="band-bar"><div id="beta-bar" class="band-fill" style="background: var(--beta); width: 0%"></div></div>
+                <span id="beta-val">0%</span>
+              </div>
+              <div class="band-line" data-band="gamma">
+                <div class="band-tooltip"><div class="tooltip-label">Gamma</div><div class="tooltip-value">30-100 Hz · High-level cognitive processing</div></div>
+                <span class="band-badge" style="background: var(--gamma);"></span>
+                <span class="band-title">Gamma</span>
+                <div class="band-bar"><div id="gamma-bar" class="band-fill" style="background: var(--gamma); width: 0%"></div></div>
+                <span id="gamma-val">0%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card emotion-card">
+            <div class="section-title">
+              <div>
+            <h2>Emotion prediction</h2>
+            <p>Current inferred state based on live band power features and model confidence.</p>
+          </div>
+          <div class="status-badge">AI prediction</div>
+            </div>
+            <div class="emotion-display">
+              <div class="emotion-avatar">
+                <span id="emotion-emoji" style="font-size: 56px;">🧠</span>
+              </div>
+              <h3 class="emotion-name" id="emotion-name">Waiting</h3>
+              <p class="emotion-detail" id="emotion-detail">No prediction has been made yet.</p>
+              <div class="confidence-ring">
+                <div class="confidence-title">Confidence</div>
+                <div class="confidence-value" id="emotion-confidence">0%</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <footer>
+      <span>NeuroSense · EEG emotion monitoring dashboard</span>
+      <span id="footer-status">Ready to connect</span>
+    </footer>
+  </div>
+
+  <script>
+    let SERVER_URL = 'http://localhost:8000';
+    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+      SERVER_URL = window.location.origin;
+    }
+    const POLL_INTERVAL = 1500;
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramUserID = urlParams.get('user_id');
+    const paramDeviceID = urlParams.get('device_id');
+
+    if (!paramUserID) {
+      window.location.href = '/guardian/people';
+    }
+
+    document.getElementById('back-link').href = '/guardian/person?user_id=' + encodeURIComponent(paramUserID || '');
+
+    let activeMonitoredUserID = paramUserID || '';
+    let activeDeviceID = paramDeviceID || '';
+    let pollingIntervalID = null;
+
+    fetch(`${SERVER_URL}/auth/me?role=guardian`, { credentials: 'same-origin' })
+      .then(r => r.json())
+      .then(data => {
+        if (!data.authenticated || data.account_type !== 'guardian') {
+          window.location.href = '/guardian/login';
+        } else {
+          activateMonitoring(activeMonitoredUserID);
+        }
+      })
+      .catch(() => {
+        window.location.href = '/guardian/login';
+      });
+
+    function logout() {
+      fetch(`${SERVER_URL}/auth/logout`, { method: 'POST', credentials: 'same-origin' })
+        .then(() => { window.location.href = '/guardian/login'; })
+        .catch(() => { window.location.href = '/guardian/login'; });
+    }
+
+    const canvas = document.getElementById('waveform-canvas');
+    const ctx = canvas.getContext('2d');
+    let waveData = new Array(500).fill(2048);
+    let isCanvasReady = false;
+
+    function resizeCanvas() {
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = canvas.offsetWidth * ratio;
+      canvas.height = canvas.offsetHeight * ratio;
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      isCanvasReady = true;
+    }
+
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    const tooltip = document.getElementById('wave-tooltip');
+    const tooltipValue = document.getElementById('tooltip-value');
+    const tooltipCopy = document.getElementById('tooltip-copy');
+
+    canvas.addEventListener('pointermove', (event) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.min(Math.max(event.clientX - rect.left, 0), rect.width);
+      const i = Math.round((waveData.length - 1) * (x / rect.width));
+      const sample = waveData[i] || 0;
+      const percent = ((sample / 4095) * 100).toFixed(1);
+      tooltipValue.textContent = 'Amplitude ' + sample;
+      tooltipCopy.textContent = 'Sample ' + (i + 1) + ' of ' + waveData.length + ' · ' + percent + '% range';
+      tooltip.style.left = Math.min(rect.width - 240, Math.max(16, x + 12)) + 'px';
+      tooltip.style.top = Math.min(rect.height - 90, Math.max(16, event.clientY - rect.top + 12)) + 'px';
+      tooltip.classList.add('visible');
+    });
+    canvas.addEventListener('pointerenter', () => tooltip.classList.add('visible'));
+    canvas.addEventListener('pointerleave', () => tooltip.classList.remove('visible'));
+
+    document.querySelectorAll('.band-line').forEach(bandLine => {
+      const bandTooltip = bandLine.querySelector('.band-tooltip');
+      bandLine.addEventListener('pointerenter', () => bandTooltip.classList.add('visible'));
+      bandLine.addEventListener('pointerleave', () => bandTooltip.classList.remove('visible'));
+    });
+
+    function drawWaveform() {
+      if (!isCanvasReady) return;
+      const w = canvas.offsetWidth;
+      const h = canvas.offsetHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(86, 216, 255, 0.05)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 6; i++) {
+        ctx.beginPath();
+        ctx.moveTo((w / 6) * i, 0);
+        ctx.lineTo((w / 6) * i, h);
+        ctx.stroke();
+      }
+      for (let i = 1; i < 4; i++) {
+        ctx.beginPath();
+        ctx.moveTo(0, (h / 4) * i);
+        ctx.lineTo(w, (h / 4) * i);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.save();
+      const gradient = ctx.createLinearGradient(0, 0, w, 0);
+      gradient.addColorStop(0, '#56d8ff');
+      gradient.addColorStop(0.5, '#7d8bff');
+      gradient.addColorStop(1, 'rgba(189, 147, 249, 0.2)');
+      ctx.strokeStyle = gradient;
+      ctx.lineWidth = 2.5;
+      ctx.shadowColor = 'rgba(86, 216, 255, 0.25)';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+
+      const visible = waveData.slice(-500);
+      visible.forEach((value, index) => {
+        const px = (index / (visible.length - 1)) * w;
+        const py = h - ((value / 4095) * h * 0.82 + h * 0.09);
+        if (index === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+
+      ctx.stroke();
+      ctx.restore();
+      requestAnimationFrame(drawWaveform);
+    }
+
+    drawWaveform();
+
+    function setText(id, text) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    }
+
+    const EMOTIONS = {
+      Relaxed: { emoji: '😌', label: 'Relaxed', desc: 'Calm brain state with alpha dominance.' },
+      Focused: { emoji: '🎯', label: 'Focused', desc: 'Beta activity indicates attention.' },
+      Positive: { emoji: '😊', label: 'Positive', desc: 'Elevated engagement.' },
+      Negative: { emoji: '😟', label: 'Negative', desc: 'Increased stress pattern.' },
+      unknown: { emoji: '🧠', label: 'No reading', desc: 'Signal or model needs more data.' }
+    };
+
+    function activateMonitoring(userId) {
+      activeMonitoredUserID = userId;
+      document.getElementById('monitoring-panel').classList.add('active');
+      
+      setText('status-label', 'Connected');
+      const statusIcon = document.getElementById('status-icon');
+      if (statusIcon) {
+        statusIcon.textContent = '●';
+        statusIcon.style.color = 'var(--good)';
+      }
+
+      // Fetch person name
+      fetch(`${SERVER_URL}/api/guardian/user_data?user_id=${encodeURIComponent(userId)}${activeDeviceID ? '&device_id=' + encodeURIComponent(activeDeviceID) : ''}`, { credentials: 'same-origin' })
+        .then(r => r.json())
+        .then(data => {
+          document.getElementById('monitored-user-name').textContent = data.username || 'User';
+        })
+        .catch(() => {});
+
+      if (pollingIntervalID) clearInterval(pollingIntervalID);
+      fetchUserData();
+      pollingIntervalID = setInterval(fetchUserData, POLL_INTERVAL);
+    }
+
+    function deactivateMonitoring() {
+      activeMonitoredUserID = '';
+      activeDeviceID = '';
+      document.getElementById('monitoring-panel').classList.remove('active');
+      setText('status-label', 'No Device');
+      const statusIcon = document.getElementById('status-icon');
+      if (statusIcon) {
+        statusIcon.textContent = '○';
+        statusIcon.style.color = '';
+      }
+      if (pollingIntervalID) {
+        clearInterval(pollingIntervalID);
+        pollingIntervalID = null;
+      }
+    }
+
+    async function fetchUserData() {
+      if (!activeMonitoredUserID) return;
+      
+      try {
+        let url = `${SERVER_URL}/api/guardian/user_data?user_id=${activeMonitoredUserID}`;
+        if (activeDeviceID) url += `&device_id=${activeDeviceID}`;
+        const response = await fetch(url, { credentials: 'same-origin' });
+        if (!response.ok) {
+          if (response.status === 403) {
+            deactivateMonitoring();
+            alert('Access denied. Connection may have been severed by the user.');
+          }
+          return;
+        }
+
+        const data = await response.json();
+        updateUserMetrics(data.eeg_data);
+      } catch (err) {
+        // silent
+      }
+    }
+
+    function updateUserMetrics(data) {
+      const { features, emotion, confidence, quality, samples, connected } = data;
+
+      if (connected === false) {
+        setText('kpi-signal', 'Offline');
+        setText('kpi-model', 'Idle');
+        setText('kpi-quality', 'Unknown');
+        setText('emotion-emoji', '🧠');
+        setText('emotion-name', 'No Device');
+        setText('emotion-detail', 'ESP32 is not sending data. Reconnect device or check WiFi.');
+        setText('emotion-confidence', '0%');
+        setText('kpi-confidence', '0%');
+        waveData = new Array(500).fill(2048);
+        
+        setText('meta-min', 'Min --');
+        setText('meta-max', 'Max --');
+        setText('meta-std', 'Std --');
+        
+        ['delta', 'theta', 'alpha', 'beta', 'gamma'].forEach(name => {
+          setText(name + '-val', '0%');
+          const bar = document.getElementById(name + '-bar');
+          if (bar) bar.style.width = '0%';
+        });
+        return;
+      }
+
+      setText('kpi-signal', 'Live');
+      setText('kpi-model', 'Active');
+      setText('kpi-quality', quality ? quality.quality.toUpperCase() : 'Unknown');
+      
+      if (quality) {
+        setText('quality-noise', quality.noise_50hz + '%');
+        setText('quality-var', quality.std);
+        setText('quality-clip', quality.clipping);
+      }
+
+      if (samples && samples.length > 0) {
+        waveData = samples;
+        const minVal = Math.min(...samples);
+        const maxVal = Math.max(...samples);
+        const stdVal = quality ? quality.std : 0;
+        
+        setText('meta-min', 'Min ' + minVal);
+        setText('meta-max', 'Max ' + maxVal);
+        setText('meta-std', 'Std ' + stdVal);
+      }
+
+      if (features) {
+        ['delta', 'theta', 'alpha', 'beta', 'gamma'].forEach(name => {
+          const val = features[name] || 0;
+          setText(name + '-val', val + '%');
+          const bar = document.getElementById(name + '-bar');
+          if (bar) bar.style.width = val + '%';
+        });
+      }
+
+      if (quality && quality.quality !== 'bad') {
+        const emotionKey = emotion || 'unknown';
+        const current = EMOTIONS[emotionKey] || EMOTIONS.unknown;
+        setText('emotion-emoji', current.emoji);
+        setText('emotion-name', current.label);
+        setText('emotion-detail', current.desc);
+        setText('emotion-confidence', (confidence || 0) + '%');
+        setText('kpi-confidence', (confidence || 0) + '%');
+      } else {
+        setText('emotion-emoji', '⚠️');
+        setText('emotion-name', 'Signal Poor');
+        setText('emotion-detail', 'Signal quality is bad. Check electrode connection and placement.');
+        setText('emotion-confidence', '0%');
+        setText('kpi-confidence', '0%');
+      }
+
+      const historyList = document.getElementById('history-list');
+      if (historyList) {
+        historyList.replaceChildren();
+        if (data.history && data.history.length > 0) {
+          data.history.slice(0, 6).forEach(entry => {
+            const item = document.createElement('div');
+            item.className = 'history-item';
+
+            const labelSpan = document.createElement('span');
+            labelSpan.className = 'history-label';
+
+            const badge = document.createElement('span');
+            badge.className = 'history-badge';
+            labelSpan.appendChild(badge);
+
+            const emojiStr = EMOTIONS[entry.emotion] ? EMOTIONS[entry.emotion].emoji : '🧠';
+            const labelStr = EMOTIONS[entry.emotion] ? EMOTIONS[entry.emotion].label : 'Unknown';
+            labelSpan.appendChild(document.createTextNode(emojiStr + ' ' + labelStr));
+            item.appendChild(labelSpan);
+
+            const metaSpan = document.createElement('span');
+            metaSpan.className = 'history-meta';
+            const ts = new Date(entry.timestamp);
+            metaSpan.textContent = isNaN(ts) ? '--' : ts.toLocaleTimeString('en-IN', { hour12: false });
+            item.appendChild(metaSpan);
+
+            historyList.appendChild(item);
+          });
+        } else {
+          const item = document.createElement('div');
+          item.className = 'history-item';
+          const labelSpan = document.createElement('span');
+          labelSpan.className = 'history-label';
+          const badge = document.createElement('span');
+          badge.className = 'history-badge';
+          labelSpan.appendChild(badge);
+          labelSpan.appendChild(document.createTextNode('No activity yet'));
+          item.appendChild(labelSpan);
+          const metaSpan = document.createElement('span');
+          metaSpan.className = 'history-meta';
+          metaSpan.textContent = '--';
+          item.appendChild(metaSpan);
+          historyList.appendChild(item);
+        }
+      }
+    }
+  </script>
+</body>
+</html>

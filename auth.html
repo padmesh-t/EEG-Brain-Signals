@@ -283,7 +283,9 @@
     </div>
 
     <div class="footer-note">
-      NeuroSense v2.0 — Your brain, your data.
+      NeuroSense v2.1 — Your brain, your data.
+      <br />
+      Are you a Guardian? <a href="/guardian/login" style="color: var(--accent); text-decoration: none;">Go to Guardian Portal</a>
     </div>
   </div>
 
@@ -292,10 +294,10 @@
       ? window.location.origin : 'http://localhost:8000';
 
     // Check if already logged in
-    fetch(`${SERVER_URL}/auth/status`, { credentials: 'same-origin' })
+    fetch(`${SERVER_URL}/auth/status?role=user`, { credentials: 'same-origin' })
       .then(r => r.json())
       .then(data => {
-        if (data.authenticated) window.location.href = '/dashboard';
+        if (data.authenticated) window.location.href = '/devices';
       })
       .catch(() => {});
 
@@ -357,7 +359,7 @@
 
         if (r.ok && data.success) {
           showSuccess('login-success', 'Login successful! Redirecting...');
-          setTimeout(() => { window.location.href = '/dashboard'; }, 1000);
+          setTimeout(() => { window.location.href = '/devices'; }, 1000);
         } else {
           showError('login-error', data.detail || 'Invalid username or password');
           btn.disabled = false;
@@ -419,7 +421,7 @@
 
         if (r.ok && data.success) {
           showSuccess('signup-success', 'Account created! Redirecting...');
-          setTimeout(() => { window.location.href = '/dashboard'; }, 1000);
+          setTimeout(() => { window.location.href = '/devices'; }, 1000);
         } else {
           showError('signup-error', data.detail || 'Signup failed');
           btn.disabled = false;

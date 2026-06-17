@@ -698,7 +698,7 @@
           <p>Record labeled data to train the emotion model</p>
         </div>
       </div>
-      <a href="/dashboard" class="back-btn">&#8592; Back to Dashboard</a>
+      <a href="/devices" class="back-btn">&#8592; Back to Devices</a>
     </div>
 
     <div class="summary-bar" id="summary-bar"></div>
@@ -781,7 +781,7 @@
     ];
 
     // Auth check
-    fetch(`${SERVER_URL}/auth/status`, { credentials: 'same-origin' })
+    fetch(`${SERVER_URL}/auth/status?role=user`, { credentials: 'same-origin' })
       .then(r => r.json())
       .then(data => {
         if (!data.authenticated) window.location.href = '/login';

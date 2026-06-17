@@ -112,9 +112,16 @@
     }
 
     .status-summary {
-      display: grid;
-      gap: 12px;
-      align-items: start;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: flex-end;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
 
     .pill {
@@ -152,6 +159,152 @@
       background: rgba(255,107,127,.2);
       border-color: rgba(255,107,127,.5);
     }
+
+    .nav-btn {
+      padding: 6px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(86,216,255,.3);
+      background: rgba(86,216,255,.1);
+      color: var(--accent);
+      font-family: 'Inter', sans-serif;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .2s ease;
+      width: fit-content;
+      text-decoration: none;
+    }
+
+    .nav-btn:hover {
+      background: rgba(86,216,255,.2);
+      border-color: rgba(86,216,255,.5);
+    }
+
+    .notif-btn {
+      position: relative;
+      padding: 6px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,190,60,.3);
+      background: rgba(255,190,60,.1);
+      color: #ffbe3c;
+      font-size: 16px;
+      cursor: pointer;
+      transition: all .2s ease;
+      line-height: 1;
+    }
+
+    .notif-btn:hover {
+      background: rgba(255,190,60,.2);
+      border-color: rgba(255,190,60,.5);
+    }
+
+    .notif-badge {
+      position: absolute;
+      top: -4px;
+      right: -4px;
+      background: #ff6b7f;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      min-width: 16px;
+      height: 16px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 4px;
+      line-height: 1;
+    }
+
+    .notif-badge.hidden { display: none; }
+
+    .notif-dropdown {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: 340px;
+      max-height: 420px;
+      overflow-y: auto;
+      background: #0d1f2d;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 16px 48px rgba(0,0,0,.5);
+      z-index: 10000;
+      display: none;
+    }
+
+    .notif-dropdown.open { display: block; }
+
+    .notif-dropdown-header {
+      padding: 14px 16px 10px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .notif-empty {
+      padding: 24px 16px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    .notif-item {
+      padding: 12px 16px;
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+      transition: background 0.15s;
+    }
+
+    .notif-item:hover { background: rgba(255,255,255,0.03); }
+
+    .notif-item:last-child { border-bottom: none; }
+
+    .notif-item-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 2px;
+    }
+
+    .notif-item-info {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .notif-item-btns {
+      display: flex;
+      gap: 6px;
+    }
+
+    .notif-accept, .notif-reject {
+      flex: 1;
+      padding: 5px 0;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: all 0.15s;
+    }
+
+    .notif-accept {
+      background: rgba(72,216,164,0.2);
+      color: #48d8a4;
+      border: 1px solid rgba(72,216,164,0.3);
+    }
+
+    .notif-accept:hover { background: rgba(72,216,164,0.35); }
+
+    .notif-reject {
+      background: rgba(255,107,127,0.2);
+      color: #ff6b7f;
+      border: 1px solid rgba(255,107,127,0.3);
+    }
+
+    .notif-reject:hover { background: rgba(255,107,127,0.35); }
 
     .kpi-grid {
       display: grid;
@@ -617,6 +770,10 @@
       .status-summary {
         width: 100%;
       }
+      .status-row {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
       .kpi-grid {
         grid-template-columns: 1fr;
       }
@@ -870,9 +1027,26 @@
         </div>
       </div>
       <div class="status-summary">
-        <div class="pill"><span id="status-icon">○</span> <strong id="status-label">Offline</strong></div>
-        <div class="pill">Updated <span id="last-update">--:--:--</span></div>
-        <button class="logout-btn" onclick="logout()">Logout</button>
+        <div class="status-row">
+          <div class="pill"><span id="status-icon">○</span> <strong id="status-label">Offline</strong></div>
+          <div class="pill">Updated <span id="last-update">--:--:--</span></div>
+        </div>
+        <div class="status-row">
+          <a href="/devices" class="nav-btn">Devices</a>
+          <div style="position:relative;">
+            <button class="notif-btn" onclick="toggleNotifDropdown()" title="Guardian Requests">
+              🔔
+              <span class="notif-badge hidden" id="notif-badge">0</span>
+            </button>
+            <div class="notif-dropdown" id="notif-dropdown">
+              <div class="notif-dropdown-header">Guardian Requests</div>
+              <div id="notif-list">
+                <div class="notif-empty">No pending requests</div>
+              </div>
+            </div>
+          </div>
+          <button class="logout-btn" onclick="logout()">Logout</button>
+        </div>
       </div>
     </div>
 
@@ -1031,6 +1205,33 @@
           </div>
         </div>
 
+        <!-- Guardian Connection Card -->
+        <div class="card" id="guardian-connection-card">
+          <div class="section-title">
+            <div>
+              <h2>Guardian Connection</h2>
+              <p>Connect with your guardian using your unique User ID.</p>
+            </div>
+            <div class="status-badge" style="background: rgba(86,216,255,0.15); color: var(--accent);">Guardian Link</div>
+          </div>
+          <div style="display: grid; gap: 14px;">
+            <div>
+              <label style="display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; letter-spacing: 0.8px;">Your Unique User ID</label>
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <div id="display-user-id" style="font-family: 'JetBrains Mono', monospace; font-size: 18px; font-weight: 600; color: var(--accent); background: rgba(255,255,255,0.04); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); letter-spacing: 1px;">Loading...</div>
+                <button onclick="copyUserID()" style="padding: 8px 12px; background: rgba(255,255,255,0.06); border: 1px solid var(--border); border-radius: 8px; color: var(--text); cursor: pointer; font-size: 13px; transition: all 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.12)'" onmouseout="this.style.background='rgba(255,255,255,0.06)'">Copy</button>
+              </div>
+            </div>
+
+            <div id="connected-guardians-section" style="border-top: 1px solid rgba(255,255,255,0.08); padding-top: 14px;">
+              <div style="font-size: 11px; color: var(--muted); text-transform: uppercase; margin-bottom: 8px; letter-spacing: 0.8px;">Connected Guardians</div>
+              <div id="connected-guardians-list" style="display: grid; gap: 10px;">
+                <div style="font-size: 13px; color: var(--muted); font-style: italic;">No connected guardians</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="card">
           <div class="section-title">
             <div>
@@ -1105,8 +1306,15 @@
     }
     const POLL_INTERVAL = 1000;
 
+    // Read device_id from URL
+    const urlParams = new URLSearchParams(window.location.search);
+    const selectedDeviceId = urlParams.get('device_id');
+    if (!selectedDeviceId) {
+      window.location.href = '/devices';
+    }
+
     // Auth check - must be first thing that runs
-    fetch(`${SERVER_URL}/auth/status`, { credentials: 'same-origin' })
+    fetch(`${SERVER_URL}/auth/status?role=user`, { credentials: 'same-origin' })
       .then(r => r.json())
       .then(data => {
         if (!data.authenticated) {
@@ -1374,7 +1582,10 @@
     }
 
     function fetchLatest() {
-      fetch(`${SERVER_URL}/latest`, { signal: AbortSignal.timeout(2000), credentials: 'same-origin' })
+      const url = selectedDeviceId
+        ? `${SERVER_URL}/latest?device_id=${encodeURIComponent(selectedDeviceId)}`
+        : `${SERVER_URL}/latest`;
+      fetch(url, { signal: AbortSignal.timeout(2000), credentials: 'same-origin' })
         .then(res => res.ok ? res.json() : Promise.reject(res))
         .then(data => {
           updateMetrics(data);
@@ -1449,6 +1660,186 @@
     function openCalibrateTab() {
       window.location.href = '/calibrate';
     }
+
+    // ── Guardian Connection ──────────────────────────────────
+    let myUserID = '';
+
+    async function fetchProfile() {
+      try {
+        const response = await fetch(`${SERVER_URL}/auth/me?role=user`, { credentials: 'same-origin' });
+        if (response.ok) {
+          const data = await response.json();
+          myUserID = data.user_id;
+          document.getElementById('display-user-id').textContent = myUserID || 'N/A';
+        }
+      } catch (error) {
+        // Profile fetch failed
+      }
+    }
+
+    function copyUserID() {
+      if (!myUserID) return;
+      navigator.clipboard.writeText(myUserID)
+        .then(() => {
+          alert('User ID copied to clipboard!');
+        })
+        .catch(() => {
+          // Copy failed
+        });
+    }
+
+    async function fetchRequests() {
+      try {
+        const response = await fetch(`${SERVER_URL}/api/user/requests`, { credentials: 'same-origin' });
+        if (response.ok) {
+          const requests = await response.json();
+          const badge = document.getElementById('notif-badge');
+          const listEl = document.getElementById('notif-list');
+          const count = (requests && requests.length) || 0;
+
+          if (count > 0) {
+            badge.textContent = count;
+            badge.classList.remove('hidden');
+          } else {
+            badge.classList.add('hidden');
+          }
+
+          listEl.textContent = '';
+          if (requests && requests.length > 0) {
+            requests.forEach(req => {
+              const item = document.createElement('div');
+              item.className = 'notif-item';
+
+              const name = document.createElement('div');
+              name.className = 'notif-item-name';
+              name.textContent = req.guardian_name;
+              item.appendChild(name);
+
+              const info = document.createElement('div');
+              info.className = 'notif-item-info';
+              info.textContent = req.email + (req.phone ? ' · ' + req.phone : '');
+              item.appendChild(info);
+
+              const btns = document.createElement('div');
+              btns.className = 'notif-item-btns';
+
+              const acceptBtn = document.createElement('button');
+              acceptBtn.className = 'notif-accept';
+              acceptBtn.textContent = 'Accept';
+              acceptBtn.addEventListener('click', function() { respondRequest(req.request_id, 'accept'); });
+              btns.appendChild(acceptBtn);
+
+              const rejectBtn = document.createElement('button');
+              rejectBtn.className = 'notif-reject';
+              rejectBtn.textContent = 'Reject';
+              rejectBtn.addEventListener('click', function() { respondRequest(req.request_id, 'reject'); });
+              btns.appendChild(rejectBtn);
+
+              item.appendChild(btns);
+              listEl.appendChild(item);
+            });
+          } else {
+            const empty = document.createElement('div');
+            empty.className = 'notif-empty';
+            empty.textContent = 'No pending requests';
+            listEl.appendChild(empty);
+          }
+        }
+      } catch (error) {
+        // Requests fetch failed
+      }
+    }
+
+    async function fetchConnectedGuardians() {
+      try {
+        const response = await fetch(`${SERVER_URL}/api/user/connected_guardians`, { credentials: 'same-origin' });
+        if (response.ok) {
+          const guardians = await response.json();
+          const listEl = document.getElementById('connected-guardians-list');
+          listEl.textContent = '';
+          if (guardians && guardians.length > 0) {
+            guardians.forEach(g => {
+              const div = document.createElement('div');
+              div.style.background = 'rgba(72, 216, 164, 0.04)';
+              div.style.border = '1px solid rgba(72, 216, 164, 0.15)';
+              div.style.padding = '8px 12px';
+              div.style.borderRadius = '10px';
+              div.style.fontSize = '13px';
+              div.style.display = 'flex';
+              div.style.justifyContent = 'space-between';
+              div.style.alignItems = 'center';
+
+              const infoDiv = document.createElement('div');
+              const dot = document.createElement('span');
+              dot.style.fontWeight = '600';
+              dot.style.color = '#48d8a4';
+              dot.textContent = '\u25CF ';
+              infoDiv.appendChild(dot);
+              infoDiv.appendChild(document.createTextNode(g.guardian_name));
+
+              const detailDiv = document.createElement('div');
+              detailDiv.style.fontSize = '10px';
+              detailDiv.style.color = 'var(--muted)';
+              detailDiv.style.marginTop = '2px';
+              detailDiv.textContent = g.email + ' | ' + g.phone;
+              infoDiv.appendChild(detailDiv);
+
+              div.appendChild(infoDiv);
+              listEl.appendChild(div);
+            });
+          } else {
+            const emptyDiv = document.createElement('div');
+            emptyDiv.style.fontSize = '13px';
+            emptyDiv.style.color = 'var(--muted)';
+            emptyDiv.style.fontStyle = 'italic';
+            emptyDiv.textContent = 'No connected guardians';
+            listEl.appendChild(emptyDiv);
+          }
+        }
+      } catch (error) {
+        // Connected guardians fetch failed
+      }
+    }
+
+    async function respondRequest(requestId, action) {
+      const endpoint = action === 'accept' ? 'accept_request' : 'reject_request';
+      try {
+        const response = await fetch(`${SERVER_URL}/api/user/${endpoint}`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ request_id: requestId })
+        });
+        if (response.ok) {
+          fetchRequests();
+          fetchConnectedGuardians();
+        } else {
+          const data = await response.json();
+          alert(data.detail || 'Failed to ' + action + ' request');
+        }
+      } catch (error) {
+        // Request action failed
+      }
+    }
+
+    function toggleNotifDropdown() {
+      const dd = document.getElementById('notif-dropdown');
+      dd.classList.toggle('open');
+    }
+
+    document.addEventListener('click', function(e) {
+      const dd = document.getElementById('notif-dropdown');
+      const btn = e.target.closest('.notif-btn');
+      if (!btn && !e.target.closest('.notif-dropdown')) {
+        dd.classList.remove('open');
+      }
+    });
+
+    fetchProfile();
+    fetchRequests();
+    fetchConnectedGuardians();
+    setInterval(fetchRequests, 5000);
+    setInterval(fetchConnectedGuardians, 5000);
 
     // ── Voice Assistant ──────────────────────────────────────
     let assistantOpen = false;

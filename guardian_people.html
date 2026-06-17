@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NeuroSense — Guardian Portal</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #061221;
+      --surface: rgba(10, 22, 42, 0.92);
+      --panel: #0d1f3a;
+      --border: rgba(116, 183, 255, 0.16);
+      --text: #e9f4ff;
+      --muted: #8ea6c3;
+      --accent: #56d8ff;
+      --accent-soft: #2b8bf2;
+      --good: #48d8a4;
+      --bad: #ff6b7f;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Inter', -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .container { max-width: 900px; width: 100%; padding: 40px 24px; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 40px; }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .brand-icon { width: 48px; height: 48px; border-radius: 14px; background: rgba(86,216,255,0.12); display: flex; align-items: center; justify-content: center; }
+    .brand h1 { font-size: 22px; font-weight: 700; }
+    .brand p { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .header-actions { display: flex; gap: 8px; align-items: center; }
+    .notif-btn {
+      position: relative; padding: 6px 10px; border-radius: 10px;
+      border: 1px solid rgba(86,216,255,0.3); background: rgba(86,216,255,0.1);
+      color: var(--accent); font-size: 16px; cursor: pointer; transition: all 0.2s; line-height: 1;
+    }
+    .notif-btn:hover { background: rgba(86,216,255,0.2); border-color: rgba(86,216,255,0.5); }
+    .notif-badge {
+      position: absolute; top: -4px; right: -4px; background: var(--bad);
+      color: #fff; font-size: 10px; font-weight: 700; min-width: 16px; height: 16px;
+      border-radius: 8px; display: flex; align-items: center; justify-content: center; padding: 0 4px;
+    }
+    .notif-badge.hidden { display: none; }
+    .notif-dropdown {
+      position: absolute; top: calc(100% + 8px); right: 0; width: 340px; max-height: 420px;
+      overflow-y: auto; background: #0d1f3a; border: 1px solid var(--border);
+      border-radius: 14px; box-shadow: 0 16px 48px rgba(0,0,0,0.5); z-index: 10000; display: none;
+    }
+    .notif-dropdown.open { display: block; }
+    .notif-dropdown-header { padding: 14px 16px 10px; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 13px; font-weight: 600; color: var(--text); }
+    .notif-empty { padding: 24px 16px; text-align: center; font-size: 13px; color: var(--muted); font-style: italic; }
+    .notif-item { padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+    .notif-item:last-child { border-bottom: none; }
+    .notif-item-name { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 2px; }
+    .notif-item-info { font-size: 11px; color: var(--muted); margin-bottom: 8px; }
+    .notif-item-btns { display: flex; gap: 6px; }
+    .notif-accept, .notif-reject {
+      flex: 1; padding: 5px 0; border-radius: 6px; font-size: 11px; font-weight: 600;
+      cursor: pointer; border: none; transition: all 0.15s;
+    }
+    .notif-accept { background: rgba(72,216,164,0.2); color: #48d8a4; border: 1px solid rgba(72,216,164,0.3); }
+    .notif-accept:hover { background: rgba(72,216,164,0.35); }
+    .notif-reject { background: rgba(255,107,127,0.2); color: #ff6b7f; border: 1px solid rgba(255,107,127,0.3); }
+    .notif-reject:hover { background: rgba(255,107,127,0.35); }
+    .logout-btn {
+      padding: 8px 18px; background: rgba(255,255,255,0.06); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--muted); cursor: pointer; font-size: 13px; transition: all 0.2s;
+    }
+    .logout-btn:hover { background: rgba(255,255,255,0.12); color: var(--text); }
+    .welcome { margin-bottom: 32px; }
+    .welcome h2 { font-size: 28px; font-weight: 700; margin-bottom: 6px; }
+    .welcome p { font-size: 15px; color: var(--muted); }
+    .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    .section-title { font-size: 16px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+    .add-btn {
+      padding: 10px 20px; background: linear-gradient(135deg, var(--accent-soft), var(--accent));
+      border: none; border-radius: 10px; color: #fff; font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .add-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(86,216,255,0.3); }
+    .people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-bottom: 40px; }
+    .person-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
+      padding: 24px; transition: all 0.25s ease; cursor: pointer; position: relative;
+    }
+    .person-card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: 0 8px 30px rgba(86,216,255,0.12); }
+    .person-card-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+    .person-avatar {
+      width: 44px; height: 44px; border-radius: 12px; background: rgba(86,216,255,0.12);
+      display: flex; align-items: center; justify-content: center; font-size: 20px;
+    }
+    .person-name { font-size: 20px; font-weight: 700; margin-bottom: 6px; }
+    .person-id { font-size: 13px; color: var(--muted); font-family: 'JetBrains Mono', monospace; margin-bottom: 12px; }
+    .person-meta { font-size: 12px; color: var(--muted); margin-bottom: 16px; }
+    .view-btn {
+      width: 100%; padding: 12px; background: rgba(86,216,255,0.12); border: 1px solid rgba(86,216,255,0.3);
+      border-radius: 10px; color: var(--accent); font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .view-btn:hover { background: rgba(86,216,255,0.2); }
+    .empty-state {
+      text-align: center; padding: 60px 20px; background: var(--panel);
+      border: 1px dashed var(--border); border-radius: 16px;
+    }
+    .empty-state .icon { font-size: 48px; margin-bottom: 16px; }
+    .empty-state h3 { font-size: 18px; margin-bottom: 8px; }
+    .empty-state p { font-size: 14px; color: var(--muted); margin-bottom: 24px; }
+
+    /* Search/Add Connection */
+    .search-section { margin-bottom: 32px; display: none; }
+    .search-section.visible { display: block; }
+    .search-box {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
+      padding: 24px;
+    }
+    .search-box h3 { font-size: 16px; margin-bottom: 12px; }
+    .search-row { display: flex; gap: 10px; }
+    .search-input {
+      flex: 1; padding: 12px 16px; background: rgba(255,255,255,0.05);
+      border: 1px solid var(--border); border-radius: 10px; color: var(--text);
+      font-size: 14px; font-family: 'JetBrains Mono', monospace; outline: none; transition: border-color 0.2s;
+    }
+    .search-input:focus { border-color: var(--accent); }
+    .search-input::placeholder { color: var(--muted); font-family: 'Inter', sans-serif; letter-spacing: 0; }
+    .search-result { margin-top: 16px; padding: 16px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; }
+    .result-info { margin-bottom: 10px; }
+    .result-info h4 { font-size: 15px; margin-bottom: 4px; }
+    .result-info p { font-size: 13px; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+    .result-status { font-size: 13px; font-weight: 600; padding: 6px 14px; border-radius: 8px; display: inline-block; }
+    .result-status.connected { background: rgba(72,216,164,0.15); color: var(--good); }
+    .result-status.pending { background: rgba(255,190,60,0.15); color: var(--warn); }
+    .result-status.rejected { background: rgba(255,107,127,0.15); color: var(--bad); }
+    .connect-btn {
+      padding: 8px 18px; background: linear-gradient(135deg, var(--accent-soft), var(--accent));
+      border: none; border-radius: 8px; color: #fff; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .connect-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(86,216,255,0.3); }
+
+    @media (max-width: 600px) {
+      .container { padding: 24px 16px; }
+      .header { flex-direction: column; gap: 16px; align-items: flex-start; }
+      .people-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="brand">
+        <div class="brand-icon"><span style="font-size: 28px;">🛡️</span></div>
+        <div>
+          <h1>NeuroSense Guardian</h1>
+          <p>Monitor your connected family members</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div style="position:relative;">
+          <button class="notif-btn" onclick="toggleNotifDropdown()" title="Guardian Requests">
+            🔔
+            <span class="notif-badge hidden" id="notif-badge">0</span>
+          </button>
+          <div class="notif-dropdown" id="notif-dropdown">
+            <div class="notif-dropdown-header">Connection Requests</div>
+            <div id="notif-list">
+              <div class="notif-empty">No pending requests</div>
+            </div>
+          </div>
+        </div>
+        <button class="logout-btn" onclick="logout()">Logout</button>
+      </div>
+    </div>
+
+    <div class="welcome">
+      <h2>Welcome back, <span id="display-username"></span></h2>
+      <p>Select a person to view their devices and start monitoring.</p>
+    </div>
+
+    <div class="section-header">
+      <span class="section-title">Linked Persons</span>
+      <button class="add-btn" onclick="toggleSearch()">+ Add Connection</button>
+    </div>
+
+    <div class="search-section" id="search-section">
+      <div class="search-box">
+        <h3>Connect with a User</h3>
+        <p style="font-size: 13px; color: var(--muted); margin-bottom: 14px;">Enter the unique User ID from your family member's NeuroSense dashboard.</p>
+        <div class="search-row">
+          <input type="text" class="search-input" id="search-userid" placeholder="USR-XXXXXX" maxlength="10" autocomplete="off" />
+          <button class="add-btn" onclick="searchUser()">Search</button>
+        </div>
+        <div id="search-result-box" style="display: none;"></div>
+      </div>
+    </div>
+
+    <div id="people-container"></div>
+  </div>
+
+  <script>
+    let SERVER_URL = 'http://localhost:8000';
+    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+      SERVER_URL = window.location.origin;
+    }
+
+    let connectedUsers = [];
+
+    // Auth check
+    fetch(`${SERVER_URL}/auth/status?role=guardian`, { credentials: 'same-origin' })
+      .then(r => r.json())
+      .then(data => {
+        if (!data.authenticated) window.location.href = '/guardian/login';
+        else {
+          fetchProfile();
+          fetchConnectedUsers();
+        }
+      })
+      .catch(() => { window.location.href = '/guardian/login'; });
+
+    function logout() {
+      fetch(`${SERVER_URL}/auth/logout`, { method: 'POST', credentials: 'same-origin' })
+        .then(() => { window.location.href = '/guardian/login'; })
+        .catch(() => { window.location.href = '/guardian/login'; });
+    }
+
+    async function fetchProfile() {
+      try {
+        const res = await fetch(`${SERVER_URL}/auth/me?role=guardian`, { credentials: 'same-origin' });
+        if (res.ok) {
+          const data = await res.json();
+          document.getElementById('display-username').textContent = data.username || 'Guardian';
+        }
+      } catch (e) {}
+    }
+
+    async function fetchConnectedUsers() {
+      try {
+        const res = await fetch(`${SERVER_URL}/api/guardian/connected_users`, { credentials: 'same-origin' });
+        if (!res.ok) return;
+        const users = await res.json();
+        connectedUsers = users || [];
+        renderPeople();
+      } catch (e) {}
+    }
+
+    function renderPeople() {
+      const container = document.getElementById('people-container');
+
+      if (connectedUsers.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="icon">👥</div>
+            <h3>No linked persons yet</h3>
+            <p>Connect with a family member to start monitoring their EEG brainwave data.</p>
+            <button class="add-btn" onclick="toggleSearch()">+ Add Your First Connection</button>
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = '';
+      const grid = document.createElement('div');
+      grid.className = 'people-grid';
+
+      connectedUsers.forEach(user => {
+        const card = document.createElement('div');
+        card.className = 'person-card';
+        const connectedDate = user.connected_at ? new Date(user.connected_at).toLocaleDateString() : 'Unknown';
+
+        card.innerHTML = `
+          <div class="person-card-top">
+            <div class="person-avatar">👤</div>
+          </div>
+          <div class="person-name">${user.username}</div>
+          <div class="person-id">${user.user_id}</div>
+          <div class="person-meta">Connected since ${connectedDate}</div>
+          <button class="view-btn" onclick="window.location.href='/guardian/person?user_id=${encodeURIComponent(user.user_id)}'">View Devices</button>`;
+
+        grid.appendChild(card);
+      });
+
+      container.appendChild(grid);
+    }
+
+    function toggleSearch() {
+      const el = document.getElementById('search-section');
+      el.classList.toggle('visible');
+      if (el.classList.contains('visible')) {
+        document.getElementById('search-userid').focus();
+      }
+    }
+
+    async function searchUser() {
+      const userId = document.getElementById('search-userid').value.trim();
+      if (!userId) { alert('Please enter a User ID'); return; }
+
+      const resultBox = document.getElementById('search-result-box');
+      try {
+        const res = await fetch(`${SERVER_URL}/api/guardian/search_user?user_id=${userId}`, { credentials: 'same-origin' });
+        if (res.status === 404) {
+          resultBox.style.display = 'block';
+          resultBox.innerHTML = '<div class="search-result"><p style="color:var(--bad);">User not found. Check the ID format (e.g. USR-XXXXXX).</p></div>';
+          return;
+        }
+        if (!res.ok) throw new Error('Search failed');
+        const data = await res.json();
+
+        let statusHTML = '';
+        if (data.is_connected) {
+          statusHTML = `<span class="result-status connected">Already Connected</span>`;
+        } else if (data.request_status === 'pending') {
+          statusHTML = `<span class="result-status pending">Request Pending</span>`;
+        } else if (data.request_status === 'rejected') {
+          statusHTML = `<span class="result-status rejected">Previously Rejected</span>
+            <button class="connect-btn" style="margin-left:10px;" onclick="sendRequest('${data.user_id}')">Send Again</button>`;
+        } else {
+          statusHTML = `<button class="connect-btn" onclick="sendRequest('${data.user_id}')">Send Connection Request</button>`;
+        }
+
+        resultBox.style.display = 'block';
+        resultBox.innerHTML = `
+          <div class="search-result">
+            <div class="result-info">
+              <h4>${data.username}</h4>
+              <p>${data.user_id}</p>
+            </div>
+            <div>${statusHTML}</div>
+          </div>`;
+      } catch (e) {
+        resultBox.style.display = 'block';
+        resultBox.innerHTML = '<div class="search-result"><p style="color:var(--bad);">Search failed. Try again.</p></div>';
+      }
+    }
+
+    async function sendRequest(userId) {
+      try {
+        const res = await fetch(`${SERVER_URL}/api/guardian/send_request`, {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: userId })
+        });
+        if (res.ok) {
+          alert('Connection request sent!');
+          searchUser();
+        } else {
+          const data = await res.json();
+          alert(data.detail || 'Failed to send request');
+        }
+      } catch (e) {
+        alert('Error sending request');
+      }
+    }
+
+    // Notification bell
+    async function fetchRequests() {
+      try {
+        const res = await fetch(`${SERVER_URL}/api/guardian/connected_users`, { credentials: 'same-origin' });
+        // Guardian doesn't have incoming requests - this is for the user portal
+        // But we keep the bell for consistency
+      } catch (e) {}
+    }
+
+    function toggleNotifDropdown() {
+      document.getElementById('notif-dropdown').classList.toggle('open');
+    }
+
+    document.addEventListener('click', function(e) {
+      if (!e.target.closest('.notif-btn') && !e.target.closest('.notif-dropdown')) {
+        document.getElementById('notif-dropdown').classList.remove('open');
+      }
+    });
+
+    // Init + polling
+    fetchProfile();
+    fetchConnectedUsers();
+    setInterval(fetchConnectedUsers, 5000);
+  </script>
+</body>
+</html>

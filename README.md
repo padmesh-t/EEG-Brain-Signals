@@ -1,6 +1,6 @@
 # NeuroSense EEG
 
-Brain-computer interface with real-time emotion recognition, MySQL authentication, and AI wellness assistant.
+Brain-computer interface with real-time emotion recognition, MySQL authentication, AI wellness assistant, guardian monitoring, and device management system.
 
 ## Features
 
@@ -8,6 +8,8 @@ Brain-computer interface with real-time emotion recognition, MySQL authenticatio
 - **Emotion Recognition** — ML-powered classification (Relaxed, Focused, Positive, Negative, Calm, Stressed)
 - **Web Calibration** — Tiered recording modes with quality feedback
 - **MySQL Authentication** — Secure signup/login with bcrypt password hashing
+- **Device Management** — Register ESP32 devices by serial ID, multiple devices per user
+- **Guardian System** — Elderly care monitoring with live EEG viewing by guardians
 - **Voice Assistant** — Ollama (local) or Groq (cloud) LLM with TTS support
 - **Security** — Rate limiting, CORS, secure cookies, security headers
 
@@ -44,11 +46,13 @@ Open http://localhost:8000 in your browser.
 
 ```
 Neurology/
-├── server.py              # FastAPI backend — auth, EEG, ML, assistant
+├── server.py              # FastAPI backend — auth, EEG, ML, assistant, guardian
 ├── train.py               # ML training pipeline
 ├── auth.html              # Login/signup page
 ├── dashboard.html         # Live EEG dashboard with voice assistant
 ├── calibrate.html         # Web-based calibration with tiered modes
+├── guardian_auth.html     # Guardian login/register page
+├── guardian_dashboard.html # Guardian monitoring dashboard
 ├── requirements.txt       # Python dependencies
 ├── init_db.sql            # MySQL schema + user creation
 ├── .env.example           # Environment variable template
@@ -64,18 +68,41 @@ Neurology/
 ### Authentication
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
-| POST | `/auth/signup` | No | Create account |
+| POST | `/auth/signup` | No | Create user account |
 | POST | `/auth/login` | No | Login |
 | POST | `/auth/logout` | Yes | Logout |
-| GET | `/auth/status` | No | Check auth state |
+| GET | `/auth/status` | No | Check auth state (?role=user\|guardian) |
+| GET | `/auth/me` | Yes | Get current user info (?role=user\|guardian) |
+| POST | `/auth/guardian/signup` | No | Create guardian account |
+| POST | `/auth/guardian/login` | No | Guardian login |
+
+### Guardian Connection
+| Method | Endpoint | Auth | Description |
+|--------|----------|------|-------------|
+| GET | `/api/guardian/search_user` | Guardian | Search user by ID/username |
+| GET | `/api/guardian/connected_users` | Guardian | List connected users |
+| POST | `/api/guardian/send_request` | Guardian | Send connection request |
+| GET | `/api/guardian/user_data` | Guardian | Get user's live EEG data |
+| GET | `/api/user/requests` | User | List pending guardian requests |
+| GET | `/api/user/connected_guardians` | User | List connected guardians |
+| POST | `/api/user/accept_request` | User | Accept guardian request |
+| POST | `/api/user/reject_request` | User | Reject guardian request |
 
 ### EEG Data
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
-| POST | `/data` | Yes | Submit EEG samples |
-| GET | `/latest` | Yes | Get latest prediction |
+| POST | `/data` | Device | Submit EEG samples (device_id required) |
+| GET | `/latest` | Yes | Get latest prediction (?device_id=X) |
 | POST | `/set_label/{emotion}` | Yes | Set calibration label |
 | GET | `/status` | Yes | Get sample counts |
+
+### Device Management
+| Method | Endpoint | Auth | Description |
+|--------|----------|------|-------------|
+| POST | `/api/device/register` | User | Bind device to account |
+| GET | `/api/device/list` | User | List user's devices |
+| POST | `/api/device/rename` | User | Rename a device |
+| POST | `/api/device/unbind` | User | Unbind device from account |
 
 ### Training
 | Method | Endpoint | Auth | Description |

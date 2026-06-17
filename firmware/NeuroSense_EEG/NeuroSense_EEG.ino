@@ -21,6 +21,7 @@
 const char* WIFI_SSID     = "iQOO Neo9 Pro";
 const char* WIFI_PASS     = "padmesh12";
 const char* SERVER_URL    = "http://10.50.210.85:8000/data";
+const char* DEVICE_ID      = "NS-A1B2C4";  // Unique per device — printed on product
 
 #define INPUT_PIN       34      // BioAmp OUT → ESP32 GPIO 34
 #define SAMPLE_RATE     256     // Hz — standard for EEG
@@ -68,8 +69,10 @@ bool sendBatch() {
     http.addHeader("Content-Type", "application/json");
     http.setTimeout(2000);  // 2 second timeout
 
-    // Build JSON: {"samples":[1802,1806,...],"timestamp":12345}
-    String json = "{\"samples\":[";
+    // Build JSON: {"device_id":"NS-XXXXXX","samples":[1802,1806,...],"timestamp":12345}
+    String json = "{\"device_id\":\"";
+    json += DEVICE_ID;
+    json += "\",\"samples\":[";
     for (int i = 0; i < BATCH_SIZE; i++) {
         json += String(sampleBuffer[i]);
         if (i < BATCH_SIZE - 1) json += ",";

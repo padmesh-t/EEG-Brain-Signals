@@ -33,6 +33,7 @@ int rawValue = analogRead(INPUT_PIN);   // GPIO 34
 
 ```json
 {
+  "device_id": "NS-A1B2C3",                   // Device serial ID (printed on product)
   "samples": [1802, 1815, 1798, 1830, ...],   // 256 raw ADC values
   "timestamp": 12345                           // millis() since boot
 }
@@ -47,9 +48,12 @@ int rawValue = analogRead(INPUT_PIN);   // GPIO 34
 ```python
 @app.post("/data")
 async def receive_eeg(payload: EEGPayload):
+    # payload.device_id = "NS-A1B2C3"
     # payload.samples = [1802, 1815, 1798, ...]  (256 ints)
     # payload.timestamp = 12345
 ```
+
+The server first validates the device ID against the `devices` table. If not registered, it rejects with 403. If registered, it processes the data and routes it to the device owner's dashboard.
 
 The server immediately runs **two parallel analyses**:
 1. Signal Quality Check
@@ -310,3 +314,38 @@ The dashboard receives everything and renders:
 | `CLIPPING_THRESHOLD` | > 10% | Ratio of saturated samples |
 | `NOISE_50HZ_THRESHOLD` | > 50% | 50Hz power ratio |
 | `HIGH_VARIANCE_THRESHOLD` | > 2000 | Movement artifact detection |
+
+---
+
+## Guardian System Flow
+
+The guardian system enables elderly care monitoring by allowing guardians to view connected users' live EEG data.
+
+### Connection Workflow
+
+```
+1. Guardian registers (/auth/guardian/signup)
+2. User shares their User ID (USR-XXXXXX) with guardian
+3. Guardian searches for user (/api/guardian/search_user)
+4. Guardian sends connection request (/api/guardian/send_request)
+5. User sees pending request on dashboard (/api/user/requests)
+6. User accepts request (/api/user/accept_request)
+7. Guardian can now view user's live EEG (/api/guardian/user_data)
+```
+
+### Data Flow
+
+```
+User's ESP32 → POST /data → Server → user_eeg_data[user_id]
+                                           │
+Guardian Dashboard → GET /api/guardian/user_data → Server → verify mapping → return eeg_data
+```
+
+### Database Tables
+
+| Table | Purpose |
+|-------|---------|
+| `users` | User accounts (with user_id) |
+| `guardians` | Guardian accounts |
+| `guardian_requests` | Connection requests (pending/accepted/rejected) |
+| `guardian_user_mapping` | Active guardian-user connections |
