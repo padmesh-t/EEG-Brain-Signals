@@ -628,6 +628,111 @@
       .kpi-grid { grid-template-columns: 1fr; }
       .wave-meta { grid-template-columns: 1fr; }
     }
+
+    /* ── Notification Bell ── */
+    .notif-btn {
+      position: relative;
+      background: rgba(255,255,255,.04);
+      border: 1px solid rgba(255,255,255,.06);
+      border-radius: 12px;
+      padding: 10px 14px;
+      cursor: pointer;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      transition: all .2s ease;
+    }
+    .notif-btn:hover {
+      background: rgba(255,255,255,.08);
+      border-color: rgba(86,216,255,.2);
+    }
+    .notif-badge {
+      position: absolute;
+      top: -4px;
+      right: -6px;
+      background: #ff4466;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      min-width: 18px;
+      height: 18px;
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 4px;
+      box-shadow: 0 0 8px rgba(255,68,102,.4);
+    }
+    .notif-dropdown {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: 380px;
+      max-height: 420px;
+      overflow-y: auto;
+      background: #0b1a30;
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 16px;
+      backdrop-filter: blur(20px);
+      box-shadow: 0 16px 48px rgba(0,0,0,.5);
+      z-index: 1000;
+    }
+    .notif-dropdown-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 18px;
+      border-bottom: 1px solid rgba(255,255,255,.06);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .notif-list {
+      padding: 4px 0;
+    }
+    .notif-item {
+      display: flex;
+      gap: 10px;
+      padding: 12px 18px;
+      border-bottom: 1px solid rgba(255,255,255,.03);
+      cursor: pointer;
+      transition: background .15s;
+    }
+    .notif-item:hover { background: rgba(255,255,255,.03); }
+    .notif-item.unread {
+      background: rgba(86,216,255,.04);
+      border-left: 3px solid var(--accent);
+    }
+    .notif-item .notif-content { flex: 1; min-width: 0; }
+    .notif-item .notif-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      margin-bottom: 2px;
+    }
+    .notif-item .notif-body {
+      font-size: 12px;
+      color: var(--muted);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .notif-item .notif-time {
+      font-size: 10px;
+      color: var(--muted);
+      white-space: nowrap;
+      margin-top: 4px;
+    }
+    .notif-empty {
+      padding: 28px 18px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    @media (max-width: 480px) {
+      .notif-dropdown { width: calc(100vw - 32px); right: -8px; }
+    }
   </style>
 </head>
 <body>
@@ -644,6 +749,19 @@
         <div class="pill"><span id="status-icon">○</span> <strong id="status-label">Offline</strong></div>
         <div class="pill">Updated <span id="last-update">--:--:--</span></div>
         <a id="back-link" href="/guardian/people" class="nav-btn" style="text-decoration:none;">← Back</a>
+        <div class="notif-container" style="position:relative;display:inline-block;">
+          <button class="notif-btn" onclick="toggleAlertDropdown()" aria-label="Alerts">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span id="alert-badge" class="notif-badge" style="display:none;">0</span>
+          </button>
+          <div id="alert-dropdown" class="notif-dropdown" style="display:none;">
+            <div class="notif-dropdown-header">
+              <span>Notifications</span>
+              <button onclick="markAllAlertsRead()" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:12px;">Mark all read</button>
+            </div>
+            <div id="alert-list" class="notif-list"></div>
+          </div>
+        </div>
         <button class="logout-btn" onclick="logout()">Logout</button>
       </div>
     </div>
@@ -1145,6 +1263,167 @@
         }
       }
     }
+
+    /* ── Alert System ────────────────────────────── */
+    let alertPollInterval;
+    let isAlertDropdownOpen = false;
+
+    function toggleAlertDropdown() {
+      const dd = document.getElementById('alert-dropdown');
+      isAlertDropdownOpen = !isAlertDropdownOpen;
+      dd.style.display = isAlertDropdownOpen ? 'block' : 'none';
+      if (isAlertDropdownOpen) fetchAlerts();
+    }
+
+    function fetchAlerts() {
+      fetch(`${SERVER_URL}/api/guardian/alerts?limit=20`, { credentials: 'same-origin' })
+        .then(r => {
+          if (!r.ok) throw new Error('Failed');
+          return r.json();
+        })
+        .then(data => {
+          renderAlertList(data.alerts || []);
+        })
+        .catch(() => {});
+    }
+
+    function fetchUnreadCount() {
+      fetch(`${SERVER_URL}/api/guardian/alerts/unread-count`, { credentials: 'same-origin' })
+        .then(r => {
+          if (!r.ok) throw new Error('Failed');
+          return r.json();
+        })
+        .then(data => {
+          const count = data.unread_count || 0;
+          const badge = document.getElementById('alert-badge');
+          if (count > 0) {
+            badge.textContent = count > 99 ? '99+' : count;
+            badge.style.display = 'flex';
+          } else {
+            badge.style.display = 'none';
+          }
+        })
+        .catch(() => {});
+    }
+
+    function renderAlertList(alerts) {
+      const list = document.getElementById('alert-list');
+      list.replaceChildren();
+      if (!alerts.length) {
+        const empty = document.createElement('div');
+        empty.className = 'notif-empty';
+        empty.textContent = 'No notifications';
+        list.appendChild(empty);
+        return;
+      }
+      alerts.forEach(a => {
+        const item = document.createElement('div');
+        item.className = 'notif-item' + (a.is_read ? '' : ' unread');
+        item.onclick = function() {
+          if (!a.is_read) markAlertRead(a.alert_id);
+          window.location.href = '/guardian/dashboard?user_id=' + a.user_id + '&device_id=' + a.device_id;
+        };
+        const content = document.createElement('div');
+        content.className = 'notif-content';
+
+        const title = document.createElement('div');
+        title.className = 'notif-title';
+        const icon = a.alert_type === 'sustained' ? '🔴' : '🟡';
+        title.textContent = icon + ' ' + (a.username || a.user_id) + ' — ' + a.emotion;
+        content.appendChild(title);
+
+        const body = document.createElement('div');
+        body.className = 'notif-body';
+        body.textContent = a.message || '';
+        content.appendChild(body);
+
+        const time = document.createElement('div');
+        time.className = 'notif-time';
+        try { time.textContent = new Date(a.created_at).toLocaleString(); } catch(e) { time.textContent = ''; }
+        content.appendChild(time);
+
+        item.appendChild(content);
+        list.appendChild(item);
+      });
+    }
+
+    function markAlertRead(alertId) {
+      fetch(`${SERVER_URL}/api/guardian/alerts/${alertId}/read`, {
+        method: 'POST',
+        credentials: 'same-origin',
+      }).catch(() => {});
+    }
+
+    function markAllAlertsRead() {
+      fetch(`${SERVER_URL}/api/guardian/alerts/read-all`, {
+        method: 'POST',
+        credentials: 'same-origin',
+      }).then(r => {
+        if (r.ok) {
+          document.querySelectorAll('.notif-item.unread').forEach(el => el.classList.remove('unread'));
+          document.getElementById('alert-badge').style.display = 'none';
+        }
+      }).catch(() => {});
+    }
+
+    document.addEventListener('click', function(event) {
+      const dd = document.getElementById('alert-dropdown');
+      const btn = event.target.closest('.notif-btn, .notif-container');
+      if (!btn && isAlertDropdownOpen) {
+        dd.style.display = 'none';
+        isAlertDropdownOpen = false;
+      }
+    });
+
+    /* ── Push Notification Registration ── */
+    function registerPush() {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+      navigator.serviceWorker.register('/sw.js')
+        .then(reg => {
+          navigator.serviceWorker.ready.then(() => {
+            fetch(`${SERVER_URL}/api/guardian/push/vapid-public-key`, { credentials: 'same-origin' })
+              .then(r => r.json())
+              .then(data => {
+                const pubKey = data.public_key;
+                if (!pubKey) return;
+                const convertedKey = urlBase64ToUint8Array(pubKey);
+                reg.pushManager.subscribe({
+                  userVisibleOnly: true,
+                  applicationServerKey: convertedKey,
+                }).then(sub => {
+                  fetch(`${SERVER_URL}/api/guardian/push/subscribe`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      endpoint: sub.endpoint,
+                      p256dh: btoa(String.fromCharCode(...new Uint8Array(sub.getKey('p256dh')))),
+                      auth_key: btoa(String.fromCharCode(...new Uint8Array(sub.getKey('auth')))),
+                    }),
+                    credentials: 'same-origin',
+                  }).catch(() => {});
+                }).catch(() => {});
+              }).catch(() => {});
+          });
+        }).catch(() => {});
+    }
+
+    function urlBase64ToUint8Array(base64String) {
+      const padding = '='.repeat((4 - base64String.length % 4) % 4);
+      const base64 = (base64String + padding).replace(/\-/g, '+').replace(/_/g, '/');
+      const raw = atob(base64);
+      const arr = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+      return arr;
+    }
+
+    /* ── Alert Polling ── */
+    fetchUnreadCount();
+    alertPollInterval = setInterval(fetchUnreadCount, 5000);
+    setTimeout(registerPush, 3000);
+
+    window.addEventListener('beforeunload', function() {
+      if (alertPollInterval) clearInterval(alertPollInterval);
+    });
   </script>
 </body>
 </html>

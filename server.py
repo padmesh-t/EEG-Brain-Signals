@@ -4,7 +4,7 @@ load_dotenv()
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
+from fastapi.responses import FileResponse, RedirectResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 from typing import List, Optional
@@ -68,6 +68,22 @@ MIN_QUALITY_SCORE = 30
 # History
 MAX_HISTORY = 10
 
+# ── Guardian Alert Configuration ────────────────────────────────
+ALERT_ABNORMAL_EMOTIONS = {"Negative", "Stressed"}
+SUSTAINED_THRESHOLD = 5          # consecutive readings to trigger sustained alert
+ALERT_COOLDOWN_SECONDS = 300     # 5 minutes between alerts for same guardian+user+type
+
+# In-memory state for sustained negative tracking
+device_negative_consecutive: dict = {}  # device_id -> consecutive count
+
+# In-memory dedup tracker: (guardian_id, user_id, alert_type) -> last_alert_timestamp
+alert_cooldown_store: dict = {}
+
+# VAPID keys for Web Push
+VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "")
+VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "")
+VAPID_CLAIMS_EMAIL = os.environ.get("VAPID_CLAIMS_EMAIL", "mailto:admin@neurosense.local")
+
 # EEG Sample Validation
 MIN_SAMPLE_VALUE = 0
 MAX_SAMPLE_VALUE = 4095
@@ -116,15 +132,40 @@ rate_limit_store: dict = defaultdict(list)
 mysql_pool = None
 
 # Assistant Configuration
-assistant_provider = "ollama"
+assistant_provider = "groq"
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+
+# ElevenLabs TTS (Cloud - Primary)
+ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "")
+ELEVENLABS_VOICES = {
+    "rachel": "21m00Tcm4TlvDq8ikWAM",
+    "bella": "EXAVITQu4vr4xnSDxMaL",
+    "domi": "AZnzlk1XvdvUeBnXmlld",
+}
+
+# Piper TTS (Local - Fallback)
+PIPER_VOICES_DIR = os.environ.get("PIPER_VOICES_DIR", os.path.join(os.path.dirname(__file__), "piper_voices"))
+PIPER_VOICES = {
+    "amy": {"file": "en_US-amy-medium.onnx", "style": "soft"},
+    "kristin": {"file": "en_US-kristin-medium.onnx", "style": "soft"},
+    "ryan": {"file": "en_US-ryan-medium.onnx", "style": "neutral"},
+    "danny": {"file": "en_US-danny-low.onnx", "style": "soft"},
+}
+
+# ElevenLabs quota tracking
+ELEVENLABS_QUOTA = 10000
+ELEVENLABS_CHARS_USED = 0
+_elevenlabs_quota_lock = asyncio.Lock()
 
 # CSV Lock
 _csv_lock = asyncio.Lock()
 
 # Training Lock (prevent concurrent training)
 _training_lock = asyncio.Lock()
+
+# Alert generation lock (prevent concurrent alert inserts for same device)
+_alert_lock = asyncio.Lock()
 
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
@@ -172,6 +213,47 @@ async def lifespan(app: FastAPI):
             logger.info("Devices table ready")
         except Exception as e:
             logger.error(f"Failed to create devices table: {e}")
+
+        # Auto-create guardian_alerts and push_subscriptions tables
+        try:
+            async with mysql_pool.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute("""
+                        CREATE TABLE IF NOT EXISTS guardian_alerts (
+                            alert_id INT AUTO_INCREMENT PRIMARY KEY,
+                            guardian_id INT NOT NULL,
+                            user_id VARCHAR(50) NOT NULL,
+                            device_id VARCHAR(50) NOT NULL,
+                            alert_type ENUM('immediate', 'sustained') NOT NULL,
+                            emotion VARCHAR(20) NOT NULL,
+                            confidence DECIMAL(5,1) DEFAULT 0.0,
+                            message VARCHAR(255) NOT NULL,
+                            is_read BOOLEAN DEFAULT FALSE,
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                            FOREIGN KEY (guardian_id) REFERENCES guardians(id) ON DELETE CASCADE,
+                            INDEX idx_alerts_guardian (guardian_id),
+                            INDEX idx_alerts_guardian_unread (guardian_id, is_read),
+                            INDEX idx_alerts_guardian_created (guardian_id, created_at DESC),
+                            INDEX idx_alerts_user (user_id),
+                            INDEX idx_alerts_dedup (guardian_id, user_id, alert_type, created_at)
+                        )
+                    """)
+                    await cur.execute("""
+                        CREATE TABLE IF NOT EXISTS push_subscriptions (
+                            id INT AUTO_INCREMENT PRIMARY KEY,
+                            guardian_id INT NOT NULL,
+                            endpoint VARCHAR(512) NOT NULL,
+                            p256dh VARCHAR(255) NOT NULL,
+                            auth_key VARCHAR(255) NOT NULL,
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                            FOREIGN KEY (guardian_id) REFERENCES guardians(id) ON DELETE CASCADE,
+                            UNIQUE KEY uq_push_endpoint (guardian_id, endpoint(255)),
+                            INDEX idx_push_guardian (guardian_id)
+                        )
+                    """)
+            logger.info("Guardian alerts and push subscription tables ready")
+        except Exception as e:
+            logger.error(f"Failed to create alert tables: {e}")
     except Exception as e:
         logger.error(f"Failed to connect to MySQL: {e}")
         logger.warning("Auth will not work without MySQL")
@@ -191,6 +273,10 @@ async def _periodic_cleanup():
         try:
             cleanup_expired_sessions()
             cleanup_rate_limit_store()
+            now = time.time()
+            stale_cooldown = [k for k, v in alert_cooldown_store.items() if now - v > ALERT_COOLDOWN_SECONDS * 2]
+            for k in stale_cooldown:
+                alert_cooldown_store.pop(k, None)
         except Exception as e:
             logger.error(f"Periodic cleanup error: {e}")
 
@@ -209,6 +295,26 @@ app.mount("/assets", StaticFiles(directory="assets"), name="assets")
 @app.get("/common.css", include_in_schema=False)
 async def serve_common_css():
     return FileResponse("common.css", media_type="text/css")
+
+@app.get("/sw.js", include_in_schema=False)
+async def serve_sw_js():
+    return FileResponse("sw.js", media_type="application/javascript")
+
+@app.get("/vapid-key.js", include_in_schema=False)
+async def serve_vapid_key_js():
+    if not VAPID_PRIVATE_KEY:
+        return Response(content="self.VAPID_PUBLIC_KEY='';", media_type="application/javascript")
+    try:
+        from py_vapid import Vapid
+        v = Vapid()
+        v.private_key = VAPID_PRIVATE_KEY
+        public_key = v.public_key
+    except Exception:
+        public_key = ""
+    return Response(
+        content=f"self.VAPID_PUBLIC_KEY='{public_key}';",
+        media_type="application/javascript",
+    )
 
 
 # ── Global Exception Handler ──────────────────────────────────────
@@ -471,6 +577,182 @@ def _read_csv_sample_counts() -> dict:
             logger.error(f"Failed to read CSV: {e}")
     return sample_counts
 
+
+# ── VAPID Key Initialization ───────────────────────────────────
+def _get_vapid_instance():
+    if not VAPID_PRIVATE_KEY:
+        return None
+    try:
+        from py_vapid import Vapid
+        v = Vapid()
+        v.private_key = VAPID_PRIVATE_KEY
+        return v
+    except Exception:
+        return None
+
+
+# ── Guardian Alert Generation ──────────────────────────────────
+
+async def _get_guardians_for_device(device_owner_user_id: str) -> list:
+    if not mysql_pool:
+        return []
+    try:
+        async with mysql_pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    """SELECT m.guardian_id, g.full_name
+                       FROM guardian_user_mapping m
+                       JOIN guardians g ON m.guardian_id = g.id
+                       WHERE m.user_id = %s""",
+                    (device_owner_user_id,),
+                )
+                return await cur.fetchall()
+    except Exception as e:
+        logger.error(f"Failed to fetch guardians for user {device_owner_user_id}: {e}")
+        return []
+
+
+async def _is_in_cooldown(guardian_id: int, user_id: str, alert_type: str) -> bool:
+    key = (guardian_id, user_id, alert_type)
+    last_alert_time = alert_cooldown_store.get(key, 0)
+    return (time.time() - last_alert_time) < ALERT_COOLDOWN_SECONDS
+
+
+async def _record_cooldown(guardian_id: int, user_id: str, alert_type: str):
+    key = (guardian_id, user_id, alert_type)
+    alert_cooldown_store[key] = time.time()
+
+
+async def _insert_alert(guardian_id: int, user_id: str, device_id: str, alert_type: str, emotion: str, confidence: float, message: str) -> bool:
+    if not mysql_pool:
+        return False
+    try:
+        async with mysql_pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    """INSERT INTO guardian_alerts
+                       (guardian_id, user_id, device_id, alert_type, emotion, confidence, message)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                    (guardian_id, user_id, device_id, alert_type, emotion, confidence, message),
+                )
+        return True
+    except Exception as e:
+        logger.error(f"Failed to insert alert: {e}")
+        return False
+
+
+async def _send_push_notification(guardian_id: int, title: str, body: str, url: str):
+    if not VAPID_PRIVATE_KEY or not mysql_pool:
+        return
+    try:
+        from pywebpush import webpush, WebPushException
+    except ImportError:
+        logger.debug("pywebpush not installed — skipping push")
+        return
+    try:
+        async with mysql_pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT endpoint, p256dh, auth_key FROM push_subscriptions WHERE guardian_id = %s",
+                    (guardian_id,),
+                )
+                subscriptions = await cur.fetchall()
+        for sub in subscriptions:
+            endpoint, p256dh, auth_key = sub
+            subscription_info = {
+                "endpoint": endpoint,
+                "keys": {"p256dh": p256dh, "auth": auth_key},
+            }
+            try:
+                webpush(
+                    subscription_info=subscription_info,
+                    data=json.dumps({"title": title, "body": body, "url": url}),
+                    vapid_private_key=VAPID_PRIVATE_KEY,
+                    vapid_claims={"sub": VAPID_CLAIMS_EMAIL},
+                )
+            except WebPushException as e:
+                logger.warning(f"Push failed for endpoint {endpoint[:50]}...: {e}")
+                try:
+                    async with mysql_pool.acquire() as conn:
+                        async with conn.cursor() as cur:
+                            await cur.execute(
+                                "DELETE FROM push_subscriptions WHERE guardian_id = %s AND endpoint = %s",
+                                (guardian_id, endpoint),
+                            )
+                except Exception:
+                    pass
+    except Exception as e:
+        logger.error(f"Push notification error: {e}")
+
+
+async def process_guardian_alerts(device_id: str, device_owner_user_id: str, emotion: str, confidence: float):
+    is_abnormal = emotion in ALERT_ABNORMAL_EMOTIONS
+
+    # Track consecutive negative readings
+    consecutive = device_negative_consecutive.get(device_id, 0)
+    if is_abnormal:
+        consecutive += 1
+    else:
+        consecutive = 0
+    device_negative_consecutive[device_id] = consecutive
+
+    # Fetch guardians
+    guardians = await _get_guardians_for_device(device_owner_user_id)
+    if not guardians:
+        return
+
+    # Determine alert type
+    alert_to_create = None
+    if consecutive == 1 and is_abnormal:
+        alert_to_create = {
+            "type": "immediate",
+            "message": f"{emotion} state detected. Confidence: {confidence:.0f}%",
+        }
+    elif consecutive == SUSTAINED_THRESHOLD and is_abnormal:
+        alert_to_create = {
+            "type": "sustained",
+            "message": f"Sustained {emotion} state ({SUSTAINED_THRESHOLD}+ consecutive readings). Immediate attention may be needed.",
+        }
+
+    if not alert_to_create:
+        return
+
+    async with _alert_lock:
+        for guardian_id, guardian_name in guardians:
+            if await _is_in_cooldown(guardian_id, device_owner_user_id, alert_to_create["type"]):
+                continue
+            success = await _insert_alert(
+                guardian_id, device_owner_user_id, device_id,
+                alert_to_create["type"], emotion, confidence,
+                alert_to_create["message"],
+            )
+            if success:
+                await _record_cooldown(guardian_id, device_owner_user_id, alert_to_create["type"])
+                # Get username for push
+                username = device_owner_user_id
+                try:
+                    async with mysql_pool.acquire() as conn:
+                        async with conn.cursor() as cur:
+                            await cur.execute(
+                                "SELECT username FROM users WHERE user_id = %s",
+                                (device_owner_user_id,),
+                            )
+                            row = await cur.fetchone()
+                            if row:
+                                username = row[0]
+                except Exception:
+                    pass
+                push_body = alert_to_create["message"]
+                push_url = f"/guardian/dashboard?user_id={device_owner_user_id}&device_id={device_id}"
+                asyncio.create_task(
+                    _send_push_notification(guardian_id, "NeuroSense Alert", push_body, push_url)
+                )
+
+    # Periodic cleanup of stale cooldown entries
+    now = time.time()
+    stale = [k for k, v in alert_cooldown_store.items() if now - v > ALERT_COOLDOWN_SECONDS * 2]
+    for k in stale:
+        alert_cooldown_store.pop(k, None)
 
 def load_model():
     global _cached_model, _cached_model_path
@@ -1290,6 +1572,181 @@ async def guardian_get_user_data(user_id: str, request: Request, device_id: str 
         "eeg_data": {"connected": False, "samples": [], "features": {}, "emotion": "unknown", "confidence": 0, "quality": {"quality": "bad", "std": 0, "clipping": 0, "noise_50hz": 0, "issues": [], "score": 0}, "history": []},
     }
 
+# ── Guardian Alert API Endpoints ──────────────────────────────
+
+class PushSubscriptionPayload(BaseModel):
+    endpoint: str
+    p256dh: str
+    auth_key: str
+
+@app.get("/api/guardian/alerts")
+async def guardian_get_alerts(request: Request, limit: int = 20, offset: int = 0, unread_only: bool = False):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    guardian_id = session_data.get("account_id")
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+    limit = min(max(limit, 1), 50)
+    offset = max(offset, 0)
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            where_clause = "WHERE ga.guardian_id = %s"
+            params = [guardian_id]
+            if unread_only:
+                where_clause += " AND ga.is_read = FALSE"
+            await cur.execute(f"SELECT COUNT(*) FROM guardian_alerts ga {where_clause}", params)
+            total = (await cur.fetchone())[0]
+            await cur.execute(
+                f"""SELECT ga.alert_id, ga.user_id, ga.device_id, ga.alert_type,
+                           ga.emotion, ga.confidence, ga.message, ga.is_read,
+                           ga.created_at, u.username
+                    FROM guardian_alerts ga
+                    LEFT JOIN users u ON ga.user_id = u.user_id
+                    {where_clause}
+                    ORDER BY ga.created_at DESC
+                    LIMIT %s OFFSET %s""",
+                (*params, limit, offset),
+            )
+            rows = await cur.fetchall()
+    alerts = []
+    for r in rows:
+        alerts.append({
+            "alert_id": r[0],
+            "user_id": r[1],
+            "device_id": r[2],
+            "alert_type": r[3],
+            "emotion": r[4],
+            "confidence": float(r[5]) if r[5] else 0,
+            "message": r[6],
+            "is_read": bool(r[7]),
+            "created_at": r[8].isoformat() if r[8] else None,
+            "username": r[9] or "Unknown",
+        })
+    return {"alerts": alerts, "total": total, "limit": limit, "offset": offset}
+
+@app.get("/api/guardian/alerts/unread-count")
+async def guardian_alert_unread_count(request: Request):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    guardian_id = session_data.get("account_id")
+    if not mysql_pool:
+        return {"unread_count": 0}
+    try:
+        async with mysql_pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT COUNT(*) FROM guardian_alerts WHERE guardian_id = %s AND is_read = FALSE",
+                    (guardian_id,),
+                )
+                count = (await cur.fetchone())[0]
+        return {"unread_count": count}
+    except Exception as e:
+        logger.error(f"Unread count error: {e}")
+        return {"unread_count": 0}
+
+@app.post("/api/guardian/alerts/{alert_id}/read")
+async def guardian_mark_alert_read(alert_id: int, request: Request):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    guardian_id = session_data.get("account_id")
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "UPDATE guardian_alerts SET is_read = TRUE WHERE alert_id = %s AND guardian_id = %s",
+                (alert_id, guardian_id),
+            )
+            if cur.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Alert not found")
+    return {"success": True}
+
+@app.post("/api/guardian/alerts/read-all")
+async def guardian_mark_all_alerts_read(request: Request):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    guardian_id = session_data.get("account_id")
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "UPDATE guardian_alerts SET is_read = TRUE WHERE guardian_id = %s AND is_read = FALSE",
+                (guardian_id,),
+            )
+            updated = cur.rowcount
+    return {"success": True, "updated_count": updated}
+
+@app.post("/api/guardian/push/subscribe")
+async def guardian_push_subscribe(payload: PushSubscriptionPayload, request: Request):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    guardian_id = session_data.get("account_id")
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+    if not payload.endpoint or not payload.p256dh or not payload.auth_key:
+        raise HTTPException(status_code=400, detail="Missing push subscription fields")
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """INSERT INTO push_subscriptions (guardian_id, endpoint, p256dh, auth_key)
+                   VALUES (%s, %s, %s, %s)
+                   ON DUPLICATE KEY UPDATE p256dh = VALUES(p256dh), auth_key = VALUES(auth_key)""",
+                (guardian_id, payload.endpoint, payload.p256dh, payload.auth_key),
+            )
+    logger.info(f"Push subscription saved for guardian {guardian_id}")
+    return {"success": True}
+
+@app.post("/api/guardian/push/unsubscribe")
+async def guardian_push_unsubscribe(request: Request):
+    token = request.cookies.get("session_token_guardian")
+    session_data = get_session_data(token)
+    if not session_data or session_data.get("account_type") != "guardian":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    guardian_id = session_data.get("account_id")
+    if not mysql_pool:
+        raise HTTPException(status_code=500, detail="Database not available")
+    try:
+        body = await request.json()
+        endpoint = body.get("endpoint", "")
+    except Exception:
+        endpoint = ""
+    async with mysql_pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            if endpoint:
+                await cur.execute(
+                    "DELETE FROM push_subscriptions WHERE guardian_id = %s AND endpoint = %s",
+                    (guardian_id, endpoint),
+                )
+            else:
+                await cur.execute(
+                    "DELETE FROM push_subscriptions WHERE guardian_id = %s",
+                    (guardian_id,),
+                )
+    return {"success": True}
+
+@app.get("/api/guardian/push/vapid-public-key")
+async def guardian_push_vapid_key():
+    if not VAPID_PRIVATE_KEY:
+        return {"public_key": ""}
+    try:
+        from py_vapid import Vapid
+        v = Vapid()
+        v.private_key = VAPID_PRIVATE_KEY
+        return {"public_key": v.public_key}
+    except Exception:
+        return {"public_key": ""}
+
 
 # ── Health Check ──────────────────────────────────────────────────
 async def _check_db() -> bool:
@@ -1530,6 +1987,7 @@ async def device_unbind(request: Request):
 
     device_eeg_data.pop(device_id, None)
     device_timestamps.pop(device_id, None)
+    device_negative_consecutive.pop(device_id, None)
     logger.info(f"Device unbound: {device_id} from {user_id}")
     return {"success": True}
 
@@ -1683,6 +2141,12 @@ async def receive_eeg(payload: EEGPayload, request: Request):
 
         if current_label in latest_data["calibration_samples"]:
             latest_data["calibration_samples"][current_label] += 1
+
+    # Trigger guardian alerts
+    if device_owner and emotion != "unknown" and quality.get("quality") != "bad":
+        asyncio.create_task(
+            process_guardian_alerts(payload.device_id, device_owner, emotion, confidence)
+        )
 
     return latest_data
 
@@ -1915,9 +2379,9 @@ async def set_assistant_settings(request: Request):
         body = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid request body")
-    assistant_provider = body.get("provider", "ollama")
+    assistant_provider = body.get("provider", "groq")
     if assistant_provider not in ("ollama", "groq"):
-        assistant_provider = "ollama"
+        assistant_provider = "groq"
     logger.info(f"Assistant provider set to: {assistant_provider}")
     return {"provider": assistant_provider}
 
