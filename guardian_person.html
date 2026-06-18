@@ -4,41 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NeuroSense — Person Devices</title>
+  <link rel="stylesheet" href="/common.css" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
   <style>
-    :root {
-      --bg: #061221;
-      --surface: rgba(10, 22, 42, 0.92);
-      --panel: #0d1f3a;
-      --border: rgba(116, 183, 255, 0.16);
-      --text: #e9f4ff;
-      --muted: #8ea6c3;
-      --accent: #56d8ff;
-      --accent-soft: #2b8bf2;
-      --good: #48d8a4;
-      --bad: #ff6b7f;
-    }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      font-family: 'Inter', -apple-system, sans-serif;
-      background: var(--bg);
-      color: var(--text);
       min-height: 100vh;
+      color: var(--text);
       display: flex;
       flex-direction: column;
       align-items: center;
     }
     .container { max-width: 900px; width: 100%; padding: 40px 24px; }
     .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 40px; }
-    .brand { display: flex; align-items: center; gap: 14px; }
-    .brand-icon { width: 48px; height: 48px; border-radius: 14px; background: rgba(86,216,255,0.12); display: flex; align-items: center; justify-content: center; }
-    .brand h1 { font-size: 22px; font-weight: 700; }
-    .brand p { font-size: 13px; color: var(--muted); margin-top: 2px; }
-    .logout-btn {
-      padding: 8px 18px; background: rgba(255,255,255,0.06); border: 1px solid var(--border);
-      border-radius: 8px; color: var(--muted); cursor: pointer; font-size: 13px; transition: all 0.2s;
-    }
-    .logout-btn:hover { background: rgba(255,255,255,0.12); color: var(--text); }
     .back-link {
       display: inline-flex; align-items: center; gap: 6px; color: var(--muted);
       text-decoration: none; font-size: 14px; margin-bottom: 24px; transition: color 0.2s;
@@ -91,8 +68,8 @@
   <div class="container">
     <div class="header">
       <div class="brand">
-        <div class="brand-icon"><span style="font-size: 28px;">🛡️</span></div>
-        <div>
+        <img src="/assets/logo.png" class="brand-logo" alt="NeuroSense Logo" />
+        <div class="brand-text">
           <h1>NeuroSense Guardian</h1>
           <p>Monitor connected family devices</p>
         </div>
@@ -103,8 +80,8 @@
     <a href="/guardian/people" class="back-link">← Back to Linked Persons</a>
 
     <div class="welcome">
-      <h2><span id="person-name"></span>'s Devices</h2>
-      <p>Select a device to start monitoring their live EEG brainwave data.</p>
+      <h2 id="page-title">EEG Devices</h2>
+      <p>Select a device to start monitoring this person's live brainwave data.</p>
     </div>
 
     <div class="section-header">
@@ -122,6 +99,11 @@
 
     const urlParams = new URLSearchParams(window.location.search);
     const userId = urlParams.get('user_id');
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+    }
 
     if (!userId) {
       window.location.href = '/guardian/people';
@@ -164,11 +146,6 @@
     function renderDevices() {
       const container = document.getElementById('devices-container');
 
-      // Try to get person name from first device response or URL
-      if (devices.length > 0 && !document.getElementById('person-name').textContent) {
-        // Name will be set by fetchPersonName
-      }
-
       if (devices.length === 0) {
         container.innerHTML = `
           <div class="empty-state">
@@ -197,8 +174,8 @@
               <span class="status-text ${isOnline ? 'online' : 'offline'}">${isOnline ? 'Online' : 'Offline'}</span>
             </div>
           </div>
-          <div class="device-name">${dev.device_name}</div>
-          <div class="device-id">${dev.device_id}</div>
+          <div class="device-name">${escapeHtml(dev.device_name)}</div>
+          <div class="device-id">${escapeHtml(dev.device_id)}</div>
           <div class="device-meta">Last seen: ${lastSeen}</div>
           <button class="monitor-btn" onclick="window.location.href='/guardian/dashboard?user_id=${encodeURIComponent(userId)}&device_id=${encodeURIComponent(dev.device_id)}'">Monitor</button>`;
 
@@ -214,17 +191,17 @@
         const res = await fetch(`${SERVER_URL}/api/guardian/user_data?user_id=${encodeURIComponent(userId)}`, { credentials: 'same-origin' });
         if (res.ok) {
           const data = await res.json();
-          document.getElementById('person-name').textContent = data.username || 'User';
+          const name = data.username || 'User';
+          document.getElementById('page-title').textContent = name + ' — EEG Devices';
         }
-      } catch (e) {
-        document.getElementById('person-name').textContent = 'User';
-      }
+      } catch (e) {}
     }
 
     // Init + polling
     fetchPersonName();
     fetchPersonDevices();
-    setInterval(fetchPersonDevices, 5000);
+    const _pollIntervals = [setInterval(fetchPersonDevices, 5000)];
+    window.addEventListener('beforeunload', () => _pollIntervals.forEach(clearInterval));
   </script>
 </body>
 </html>

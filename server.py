@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 from typing import List, Optional
 import numpy as np
@@ -104,9 +105,6 @@ latest_data = {
 # Auth State
 sessions: dict = {}
 
-# User-specific live EEG data cache
-user_eeg_data: dict = {}
-
 # Device-specific live EEG data cache
 device_eeg_data: dict = {}      # device_id -> latest EEG data dict
 device_timestamps: dict = {}    # device_id -> last receive time
@@ -124,6 +122,9 @@ GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 
 # CSV Lock
 _csv_lock = asyncio.Lock()
+
+# Training Lock (prevent concurrent training)
+_training_lock = asyncio.Lock()
 
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
@@ -156,12 +157,18 @@ async def lifespan(app: FastAPI):
                             device_id VARCHAR(50) UNIQUE NOT NULL,
                             user_id VARCHAR(50) NOT NULL,
                             device_name VARCHAR(100) DEFAULT 'My EEG Device',
+                            api_key VARCHAR(100) DEFAULT '',
                             is_online BOOLEAN DEFAULT FALSE,
                             last_seen TIMESTAMP NULL,
                             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                             INDEX idx_devices_user (user_id)
                         )
                     """)
+                    # Migration: add api_key column if missing
+                    await cur.execute("SHOW COLUMNS FROM devices LIKE 'api_key'")
+                    if not await cur.fetchone():
+                        await cur.execute("ALTER TABLE devices ADD COLUMN api_key VARCHAR(100) NOT NULL DEFAULT ''")
+                        logger.info("Migration: added api_key column to devices table")
             logger.info("Devices table ready")
         except Exception as e:
             logger.error(f"Failed to create devices table: {e}")
@@ -172,6 +179,10 @@ async def lifespan(app: FastAPI):
     cleanup_task = asyncio.create_task(_periodic_cleanup())
     yield
     cleanup_task.cancel()
+    if mysql_pool:
+        mysql_pool.close()
+        await mysql_pool.wait_closed()
+        logger.info("MySQL connection pool closed")
 
 
 async def _periodic_cleanup():
@@ -192,6 +203,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# ── Static Files ───────────────────────────────────────────────
+app.mount("/assets", StaticFiles(directory="assets"), name="assets")
+
+@app.get("/common.css", include_in_schema=False)
+async def serve_common_css():
+    return FileResponse("common.css", media_type="text/css")
+
 
 # ── Global Exception Handler ──────────────────────────────────────
 @app.exception_handler(Exception)
@@ -211,6 +229,7 @@ async def security_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'"
     if COOKIE_SECURE:
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
@@ -239,6 +258,16 @@ def cleanup_rate_limit_store():
         del rate_limit_store[ip]
     if empty_keys:
         logger.debug(f"Rate limit store: evicted {len(empty_keys)} stale IPs")
+
+
+def get_client_ip(request: Request) -> str:
+    forwarded = request.headers.get("X-Forwarded-For")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    real_ip = request.headers.get("X-Real-IP")
+    if real_ip:
+        return real_ip.strip()
+    return request.client.host if request.client else "unknown"
 
 
 def check_rate_limit(ip: str) -> bool:
@@ -429,6 +458,20 @@ def _check_model_permissions(path: str) -> bool:
         return False
 
 
+def _read_csv_sample_counts() -> dict:
+    sample_counts = {}
+    if os.path.exists(CSV_FILE):
+        try:
+            with open(CSV_FILE, "r") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    lbl = row.get("emotion_label", "unknown")
+                    sample_counts[lbl] = sample_counts.get(lbl, 0) + 1
+        except IOError as e:
+            logger.error(f"Failed to read CSV: {e}")
+    return sample_counts
+
+
 def load_model():
     global _cached_model, _cached_model_path
     model_path = os.path.join(MODEL_DIR, "emotion_model.pkl")
@@ -457,7 +500,7 @@ def load_model():
 # ── Auth API Endpoints ───────────────────────────────────────────
 @app.post("/auth/signup")
 async def auth_signup(request: Request):
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     if not check_rate_limit(client_ip):
         raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
 
@@ -475,13 +518,15 @@ async def auth_signup(request: Request):
         raise HTTPException(status_code=400, detail="Username can only contain letters, numbers, and underscores")
     if not password or len(password) < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    if len(password.encode()) > 72:
+        raise HTTPException(status_code=400, detail="Password must be at most 72 bytes (bcrypt limit)")
     if len(password) > MAX_PASSWORD_LENGTH:
         raise HTTPException(status_code=400, detail=f"Password must be at most {MAX_PASSWORD_LENGTH} characters")
 
     if not mysql_pool:
         raise HTTPException(status_code=500, detail="Database not available")
 
-    password_hash = bcrypt.hashpw(password.encode()[:72], bcrypt.gensalt()).decode()
+    password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
     async with mysql_pool.acquire() as conn:
         async with conn.cursor() as cur:
@@ -496,6 +541,7 @@ async def auth_signup(request: Request):
                     "INSERT INTO users (user_id, username, password_hash) VALUES (%s, %s, %s)",
                     (user_id, username, password_hash)
                 )
+                row_id = cur.lastrowid
             except aiomysql.IntegrityError:
                 raise HTTPException(status_code=409, detail="Username already exists")
             except Exception as e:
@@ -505,7 +551,7 @@ async def auth_signup(request: Request):
     token = create_session(
         method="signup",
         account_type="user",
-        account_id=cur.lastrowid,
+        account_id=row_id,
         username=username,
         user_id=user_id,
     )
@@ -527,7 +573,7 @@ async def auth_signup(request: Request):
 
 @app.post("/auth/login")
 async def auth_login(request: Request):
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     if not check_rate_limit(client_ip):
         raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
 
@@ -735,7 +781,7 @@ async def guardian_dashboard_page(request: Request):
 # ── Guardian Auth API Endpoints ────────────────────────────────────
 @app.post("/auth/guardian/signup")
 async def auth_guardian_signup(request: Request):
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     if not check_rate_limit(client_ip):
         raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
 
@@ -756,6 +802,8 @@ async def auth_guardian_signup(request: Request):
         raise HTTPException(status_code=400, detail="Username can only contain letters, numbers, and underscores")
     if not password or len(password) < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    if len(password.encode()) > 72:
+        raise HTTPException(status_code=400, detail="Password must be at most 72 bytes (bcrypt limit)")
     if len(password) > MAX_PASSWORD_LENGTH:
         raise HTTPException(status_code=400, detail=f"Password must be at most {MAX_PASSWORD_LENGTH} characters")
     if not full_name or not email or not phone:
@@ -764,7 +812,7 @@ async def auth_guardian_signup(request: Request):
     if not mysql_pool:
         raise HTTPException(status_code=500, detail="Database not available")
 
-    password_hash = bcrypt.hashpw(password.encode()[:72], bcrypt.gensalt()).decode()
+    password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
     async with mysql_pool.acquire() as conn:
         async with conn.cursor() as cur:
@@ -804,7 +852,7 @@ async def auth_guardian_signup(request: Request):
 
 @app.post("/auth/guardian/login")
 async def auth_guardian_login(request: Request):
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     if not check_rate_limit(client_ip):
         raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
 
@@ -1178,23 +1226,34 @@ async def user_reject_request(payload: RequestActionPayload, request: Request):
             req_user_id, req_status = req[0], req[1]
             if req_user_id != user_id:
                 raise HTTPException(status_code=403, detail="Forbidden")
+            if req_status == "rejected":
+                return {"success": True, "message": "Request already rejected"}
 
             await cur.execute(
                 "UPDATE guardian_requests SET status = 'rejected' WHERE request_id = %s",
                 (request_id,),
             )
 
+            # Clean up mapping if it exists
+            await cur.execute(
+                "DELETE FROM guardian_user_mapping WHERE guardian_id = (SELECT guardian_id FROM guardian_requests WHERE request_id = %s) AND user_id = %s",
+                (request_id, user_id),
+            )
+
             return {"success": True, "message": "Request rejected"}
 
 
 @app.get("/api/guardian/user_data")
-async def guardian_get_user_data(user_id: str, request: Request, device_id: Optional[str] = None):
+async def guardian_get_user_data(user_id: str, request: Request, device_id: str = ""):
     token = request.cookies.get("session_token_guardian")
     session_data = get_session_data(token)
     if not session_data or session_data.get("account_type") != "guardian":
         raise HTTPException(status_code=401, detail="Unauthorized")
 
     guardian_id = session_data.get("account_id")
+
+    if not device_id:
+        raise HTTPException(status_code=400, detail="device_id is required")
 
     if not mysql_pool:
         raise HTTPException(status_code=500, detail="Database not available")
@@ -1215,30 +1274,20 @@ async def guardian_get_user_data(user_id: str, request: Request, device_id: Opti
             user_row = await cur.fetchone()
             username = user_row[0] if user_row else "Unknown"
 
-    if device_id:
-        data = device_eeg_data.get(device_id)
-        dev_ts = device_timestamps.get(device_id, 0)
-        connected = (time.time() - dev_ts) < 5
-        if data:
-            return {
-                "username": username,
-                "user_id": user_id,
-                "eeg_data": {**data, "connected": connected},
-            }
-    else:
-        data = user_eeg_data.get(user_id)
-        if data:
-            return {
-                "username": username,
-                "user_id": user_id,
-                "eeg_data": data,
-            }
+    data = device_eeg_data.get(device_id)
+    dev_ts = device_timestamps.get(device_id, 0)
+    connected = (time.time() - dev_ts) < 5
+    if data:
+        return {
+            "username": username,
+            "user_id": user_id,
+            "eeg_data": {**data, "connected": connected},
+        }
 
-    connected = (time.time() - latest_data_timestamp) < 3
     return {
         "username": username,
         "user_id": user_id,
-        "eeg_data": {**latest_data, "connected": connected},
+        "eeg_data": {"connected": False, "samples": [], "features": {}, "emotion": "unknown", "confidence": 0, "quality": {"quality": "bad", "std": 0, "clipping": 0, "noise_50hz": 0, "issues": [], "score": 0}, "history": []},
     }
 
 
@@ -1340,6 +1389,8 @@ async def device_register(request: Request):
 
     if not device_id or len(device_id) < 3:
         raise HTTPException(status_code=400, detail="Invalid device ID")
+    if not device_name or len(device_name) > 100:
+        raise HTTPException(status_code=400, detail="Device name must be 1-100 characters")
     if not mysql_pool:
         raise HTTPException(status_code=503, detail="Database not available")
 
@@ -1595,18 +1646,18 @@ async def receive_eeg(payload: EEGPayload, request: Request):
             "history": recent_history,
         })
 
-    device_eeg_data[payload.device_id] = {
-        "samples": payload.samples,
-        "features": features,
-        "emotion": emotion,
-        "confidence": confidence,
-        "quality": quality,
-        "label": current_label,
-        "calibration_samples": latest_data.get("calibration_samples", {lbl: 0 for lbl in VALID_LABELS}),
-        "history": recent_history,
-        "device_id": payload.device_id,
-        "device_name": device_row[2],
-    }
+        device_eeg_data[payload.device_id] = {
+            "samples": payload.samples,
+            "features": features,
+            "emotion": emotion,
+            "confidence": confidence,
+            "quality": quality,
+            "label": current_label,
+            "calibration_samples": prev_cal,
+            "history": list(recent_history),
+            "device_id": payload.device_id,
+            "device_name": device_row[2],
+        }
 
     if is_valid_batch(payload.samples, quality):
         async with _csv_lock:
@@ -1638,6 +1689,10 @@ async def receive_eeg(payload: EEGPayload, request: Request):
 
 @app.get("/latest")
 async def get_latest(request: Request, device_id: Optional[str] = None):
+    token = request.cookies.get("session_token") or request.cookies.get("session_token_guardian")
+    if not is_authenticated(token):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
     if device_id:
         dev_data = device_eeg_data.get(device_id)
         dev_ts = device_timestamps.get(device_id, 0)
@@ -1670,16 +1725,7 @@ async def status(request: Request):
     if not is_authenticated(token):
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    sample_counts = {}
-    if os.path.exists(CSV_FILE):
-        try:
-            with open(CSV_FILE, "r") as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    lbl = row.get("emotion_label", "unknown")
-                    sample_counts[lbl] = sample_counts.get(lbl, 0) + 1
-        except IOError as e:
-            logger.error(f"Failed to read CSV for status: {e}")
+    sample_counts = _read_csv_sample_counts()
 
     return {
         "current_label": current_label,
@@ -1695,25 +1741,20 @@ async def train_endpoint(request: Request):
     if not is_authenticated(token):
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    sample_counts = {}
-    if os.path.exists(CSV_FILE):
-        try:
-            with open(CSV_FILE, "r") as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    lbl = row.get("emotion_label", "unknown")
-                    sample_counts[lbl] = sample_counts.get(lbl, 0) + 1
-        except IOError as e:
-            logger.error(f"Failed to read CSV for train check: {e}")
+    sample_counts = _read_csv_sample_counts()
 
     total = sum(v for k, v in sample_counts.items() if k != "unknown")
     if total < 50:
         return {"success": False, "error": f"Not enough data. Found {total} samples, need at least 50."}
 
     logger.info(f"Training started — {total} samples")
+    if _training_lock.locked():
+        return {"success": False, "error": "Training already in progress. Please wait."}
     try:
-        import train
-        result = await asyncio.to_thread(train.train_model)
+        async with _training_lock:
+            import train
+            async with _csv_lock:
+                result = await asyncio.to_thread(train.train_model)
 
         global _cached_model
         _cached_model = None
@@ -1804,7 +1845,7 @@ async def assistant_chat(request: Request):
     if not is_authenticated(token):
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     if not check_rate_limit(client_ip):
         raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
 

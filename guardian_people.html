@@ -4,36 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NeuroSense — Guardian Portal</title>
+  <link rel="stylesheet" href="/common.css" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
   <style>
-    :root {
-      --bg: #061221;
-      --surface: rgba(10, 22, 42, 0.92);
-      --panel: #0d1f3a;
-      --border: rgba(116, 183, 255, 0.16);
-      --text: #e9f4ff;
-      --muted: #8ea6c3;
-      --accent: #56d8ff;
-      --accent-soft: #2b8bf2;
-      --good: #48d8a4;
-      --bad: #ff6b7f;
-    }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      font-family: 'Inter', -apple-system, sans-serif;
-      background: var(--bg);
-      color: var(--text);
       min-height: 100vh;
+      color: var(--text);
       display: flex;
       flex-direction: column;
       align-items: center;
     }
     .container { max-width: 900px; width: 100%; padding: 40px 24px; }
     .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 40px; }
-    .brand { display: flex; align-items: center; gap: 14px; }
-    .brand-icon { width: 48px; height: 48px; border-radius: 14px; background: rgba(86,216,255,0.12); display: flex; align-items: center; justify-content: center; }
-    .brand h1 { font-size: 22px; font-weight: 700; }
-    .brand p { font-size: 13px; color: var(--muted); margin-top: 2px; }
     .header-actions { display: flex; gap: 8px; align-items: center; }
     .notif-btn {
       position: relative; padding: 6px 10px; border-radius: 10px;
@@ -68,11 +50,6 @@
     .notif-accept:hover { background: rgba(72,216,164,0.35); }
     .notif-reject { background: rgba(255,107,127,0.2); color: #ff6b7f; border: 1px solid rgba(255,107,127,0.3); }
     .notif-reject:hover { background: rgba(255,107,127,0.35); }
-    .logout-btn {
-      padding: 8px 18px; background: rgba(255,255,255,0.06); border: 1px solid var(--border);
-      border-radius: 8px; color: var(--muted); cursor: pointer; font-size: 13px; transition: all 0.2s;
-    }
-    .logout-btn:hover { background: rgba(255,255,255,0.12); color: var(--text); }
     .welcome { margin-bottom: 32px; }
     .welcome h2 { font-size: 28px; font-weight: 700; margin-bottom: 6px; }
     .welcome p { font-size: 15px; color: var(--muted); }
@@ -154,8 +131,8 @@
   <div class="container">
     <div class="header">
       <div class="brand">
-        <div class="brand-icon"><span style="font-size: 28px;">🛡️</span></div>
-        <div>
+        <img src="/assets/logo.png" class="brand-logo" alt="NeuroSense Logo" />
+        <div class="brand-text">
           <h1>NeuroSense Guardian</h1>
           <p>Monitor your connected family members</p>
         </div>
@@ -209,6 +186,11 @@
     }
 
     let connectedUsers = [];
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+    }
 
     // Auth check
     fetch(`${SERVER_URL}/auth/status?role=guardian`, { credentials: 'same-origin' })
@@ -275,8 +257,8 @@
           <div class="person-card-top">
             <div class="person-avatar">👤</div>
           </div>
-          <div class="person-name">${user.username}</div>
-          <div class="person-id">${user.user_id}</div>
+          <div class="person-name">${escapeHtml(user.username)}</div>
+          <div class="person-id">${escapeHtml(user.user_id)}</div>
           <div class="person-meta">Connected since ${connectedDate}</div>
           <button class="view-btn" onclick="window.location.href='/guardian/person?user_id=${encodeURIComponent(user.user_id)}'">View Devices</button>`;
 
@@ -325,8 +307,8 @@
         resultBox.innerHTML = `
           <div class="search-result">
             <div class="result-info">
-              <h4>${data.username}</h4>
-              <p>${data.user_id}</p>
+              <h4>${escapeHtml(data.username)}</h4>
+              <p>${escapeHtml(data.user_id)}</p>
             </div>
             <div>${statusHTML}</div>
           </div>`;
@@ -356,14 +338,6 @@
     }
 
     // Notification bell
-    async function fetchRequests() {
-      try {
-        const res = await fetch(`${SERVER_URL}/api/guardian/connected_users`, { credentials: 'same-origin' });
-        // Guardian doesn't have incoming requests - this is for the user portal
-        // But we keep the bell for consistency
-      } catch (e) {}
-    }
-
     function toggleNotifDropdown() {
       document.getElementById('notif-dropdown').classList.toggle('open');
     }
@@ -377,7 +351,8 @@
     // Init + polling
     fetchProfile();
     fetchConnectedUsers();
-    setInterval(fetchConnectedUsers, 5000);
+    const _pollIntervals = [setInterval(fetchConnectedUsers, 5000)];
+    window.addEventListener('beforeunload', () => _pollIntervals.forEach(clearInterval));
   </script>
 </body>
 </html>

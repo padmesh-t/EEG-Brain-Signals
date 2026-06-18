@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS devices (
     device_id VARCHAR(50) UNIQUE NOT NULL,
     user_id VARCHAR(50) NOT NULL,
     device_name VARCHAR(100) DEFAULT 'My EEG Device',
+    api_key VARCHAR(100) DEFAULT '',
     is_online BOOLEAN DEFAULT FALSE,
     last_seen TIMESTAMP NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

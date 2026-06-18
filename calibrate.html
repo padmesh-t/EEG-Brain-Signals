@@ -4,26 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NeuroSense - Calibration</title>
+  <link rel="stylesheet" href="common.css" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
   <style>
-    :root {
-      --bg: #061221;
-      --surface: rgba(10, 22, 42, 0.92);
-      --border: rgba(116, 183, 255, 0.16);
-      --text: #e9f4ff;
-      --muted: #8ea6c3;
-      --accent: #56d8ff;
-      --good: #48d8a4;
-      --warn: #f7b64c;
-      --bad: #ff6b7f;
-    }
-
-    * { box-sizing: border-box; }
-
     body {
       margin: 0;
       min-height: 100vh;
-      font-family: 'Inter', sans-serif;
       color: var(--text);
       background: radial-gradient(circle at top left, rgba(86, 216, 255, 0.08), transparent 30%),
         radial-gradient(circle at bottom right, rgba(125, 139, 255, 0.06), transparent 28%),
@@ -56,34 +42,6 @@
       align-items: center;
       gap: 16px;
       margin-bottom: 28px;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-    }
-
-    .brand-icon {
-      width: 48px;
-      height: 48px;
-      border-radius: 16px;
-      background: linear-gradient(135deg, rgba(86,216,255,.9), rgba(74,182,255,.72));
-      display: grid;
-      place-items: center;
-      box-shadow: 0 16px 48px rgba(86,216,255,.12);
-    }
-
-    .brand-title h1 {
-      margin: 0;
-      font-size: clamp(22px, 2vw, 30px);
-      letter-spacing: -0.04em;
-    }
-
-    .brand-title p {
-      margin: 4px 0 0;
-      color: var(--muted);
-      font-size: 13px;
     }
 
     .back-btn {
@@ -690,10 +648,8 @@
   <div class="page">
     <div class="page-header">
       <div class="brand">
-        <div class="brand-icon">
-          <span style="font-size: 24px;">&#127919;</span>
-        </div>
-        <div class="brand-title">
+        <img src="assets/logo.png" class="brand-logo" alt="NeuroSense Logo" />
+        <div class="brand-text">
           <h1>EEG Calibration</h1>
           <p>Record labeled data to train the emotion model</p>
         </div>
@@ -752,6 +708,11 @@
     let recordingInterval = null;
     let currentRecording = null;
     let pollInterval = null;
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+    }
 
     const TIERS = [
       {
@@ -996,7 +957,8 @@
 
     // Initial load + refresh every 2s
     fetchStatus();
-    setInterval(fetchStatus, 2000);
+    const _pollIntervals = [setInterval(fetchStatus, 2000)];
+    window.addEventListener('beforeunload', () => _pollIntervals.forEach(clearInterval));
 
     // Keyboard shortcut: Escape to stop recording
     document.addEventListener('keydown', (e) => {
@@ -1113,7 +1075,7 @@
       document.getElementById('result-title').textContent = 'Training Failed';
       document.getElementById('result-title').style.color = 'var(--bad)';
 
-      let html = `<div class="result-error">${msg}</div>`;
+      let html = `<div class="result-error">${escapeHtml(msg)}</div>`;
       html += '<button class="btn-result" onclick="closeResult()">OK</button>';
 
       document.getElementById('result-body').innerHTML = html;

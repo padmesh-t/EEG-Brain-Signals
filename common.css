@@ -1,0 +1,207 @@
+/* NeuroSense — Common Styles */
+/* Import this file in all HTML pages: <link rel="stylesheet" href="common.css"> */
+
+/* ── Theme Variables ─────────────────────────────────────────── */
+:root {
+  --bg: #061221;
+  --surface: rgba(10, 22, 42, 0.92);
+  --panel: #0d1f3a;
+  --border: rgba(116, 183, 255, 0.16);
+  --text: #e9f4ff;
+  --muted: #8ea6c3;
+  --accent: #56d8ff;
+  --accent-rgb: 86, 216, 255;
+  --accent-soft: #2b8bf2;
+  --good: #48d8a4;
+  --warn: #f7b64c;
+  --bad: #ff6b7f;
+}
+
+/* ── Reset ───────────────────────────────────────────────────── */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'Inter', -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* ── Brand / Logo ────────────────────────────────────────────── */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.brand-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  object-fit: contain;
+  background: rgba(86, 216, 255, 0.12);
+  box-shadow: 0 8px 24px rgba(86, 216, 255, 0.1);
+}
+
+.brand-text h1 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.brand-text p {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+/* ── Page Header ─────────────────────────────────────────────── */
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+/* ── Header Right (buttons) ──────────────────────────────────── */
+.header-right {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ── Logout Button ───────────────────────────────────────────── */
+.logout-btn {
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 107, 127, 0.3);
+  background: rgba(255, 107, 127, 0.1);
+  color: #ff6b7f;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.logout-btn:hover {
+  background: rgba(255, 107, 127, 0.2);
+  border-color: rgba(255, 107, 127, 0.5);
+}
+
+/* ── Nav Button (cyan accent) ────────────────────────────────── */
+.nav-btn {
+  padding: 6px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(86, 216, 255, 0.3);
+  background: rgba(86, 216, 255, 0.1);
+  color: var(--accent);
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  width: fit-content;
+  text-decoration: none;
+  display: inline-block;
+}
+
+.nav-btn:hover {
+  background: rgba(86, 216, 255, 0.18);
+  border-color: rgba(86, 216, 255, 0.5);
+}
+
+/* ── Notification Bell ───────────────────────────────────────── */
+.notif-btn {
+  position: relative;
+  background: none;
+  border: none;
+  font-size: 20px;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 8px;
+  transition: background 0.2s;
+}
+
+.notif-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.notif-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  background: var(--bad);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  min-width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  pointer-events: none;
+}
+
+.notif-dropdown {
+  display: none;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  min-width: 300px;
+  max-width: 380px;
+  z-index: 100;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+.notif-dropdown.open {
+  display: block;
+}
+
+.notif-dropdown .notif-empty {
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+  padding: 12px;
+}
+
+/* ── Footer ──────────────────────────────────────────────────── */
+.app-footer {
+  text-align: center;
+  padding: 18px;
+  font-size: 12px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  margin-top: auto;
+}
+
+/* ── Responsive ──────────────────────────────────────────────── */
+@media (max-width: 640px) {
+  .brand-logo {
+    width: 40px;
+    height: 40px;
+  }
+
+  .brand-text h1 {
+    font-size: 18px;
+  }
+
+  .page-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .header-right {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

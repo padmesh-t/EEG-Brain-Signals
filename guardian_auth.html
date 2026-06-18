@@ -4,26 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NeuroSense - Guardian Portal</title>
+  <link rel="stylesheet" href="/common.css" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
   <style>
-    :root {
-      --bg: #061221;
-      --surface: rgba(10, 22, 42, 0.92);
-      --border: rgba(116, 183, 255, 0.16);
-      --text: #e9f4ff;
-      --muted: #8ea6c3;
-      --accent: #56d8ff;
-      --accent-rgb: 86, 216, 255;
-      --good: #48d8a4;
-      --warn: #f7b64c;
-      --bad: #ff6b7f;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
     body {
       min-height: 100vh;
-      font-family: 'Inter', sans-serif;
       color: var(--text);
       background: radial-gradient(circle at top left, rgba(86, 216, 255, 0.08), transparent 30%),
         radial-gradient(circle at bottom right, rgba(74, 182, 255, 0.05), transparent 28%),
@@ -52,37 +37,21 @@
       max-width: 460px;
     }
 
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 14px;
+    .auth-wrapper .brand {
       margin-bottom: 32px;
       justify-content: center;
     }
 
-    .brand-icon {
-      width: 48px;
-      height: 48px;
+    .brand-logo {
       border-radius: 16px;
-      background: linear-gradient(135deg, rgba(86, 216, 255, 0.9), rgba(74, 182, 255, 0.8));
-      display: grid;
-      place-items: center;
-      box-shadow: 0 16px 48px rgba(86, 216, 255, 0.15);
-      font-size: 24px;
     }
 
-    .brand-title h1 {
+    .brand-text h1 {
       font-size: 26px;
       letter-spacing: -0.04em;
       background: linear-gradient(135deg, #fff, #56d8ff);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
-    }
-
-    .brand-title p {
-      color: var(--muted);
-      font-size: 13px;
-      margin-top: 2px;
     }
 
     .auth-card {
@@ -242,8 +211,8 @@
 <body>
   <div class="auth-wrapper">
     <div class="brand">
-      <div class="brand-icon">&#x1F6E1;&#xFE0F;</div>
-      <div class="brand-title">
+      <img src="/assets/logo.png" class="brand-logo" alt="NeuroSense Logo" />
+      <div class="brand-text">
         <h1>NeuroSense Guardian</h1>
         <p>Elderly Care Monitoring Module</p>
       </div>

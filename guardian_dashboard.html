@@ -4,23 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NeuroSense Live EEG Dashboard</title>
+  <link rel="stylesheet" href="/common.css" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #061221;
-      --surface: rgba(10, 22, 42, 0.92);
-      --surface-strong: rgba(7, 15, 29, 0.98);
-      --panel: #0d1f3a;
-      --panel-light: rgba(13, 31, 58, 0.82);
-      --border: rgba(116, 183, 255, 0.16);
-      --text: #e9f4ff;
-      --muted: #8ea6c3;
-      --accent: #56d8ff;
-      --accent-strong: #4ab6ff;
-      --accent-soft: #2b8bf2;
-      --good: #48d8a4;
-      --warn: #f7b64c;
-      --bad: #ff6b7f;
       --alpha: #56d8ff;
       --beta: #7d8bff;
       --theta: #5be9cd;
@@ -28,12 +15,9 @@
       --gamma: #c59bff;
     }
 
-    * { box-sizing: border-box; }
-
     body {
       margin: 0;
       min-height: 100vh;
-      font-family: 'Inter', sans-serif;
       color: var(--text);
       background: radial-gradient(circle at top left, rgba(86, 216, 255, 0.08), transparent 30%),
         radial-gradient(circle at bottom right, rgba(74, 182, 255, 0.05), transparent 28%),
@@ -68,50 +52,6 @@
       margin-bottom: 24px;
     }
 
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-    }
-
-    .brand-icon {
-      width: 52px;
-      height: 52px;
-      border-radius: 18px;
-      background: linear-gradient(135deg, rgba(86, 216, 255, 0.9), rgba(74, 182, 255, 0.85));
-      display: grid;
-      place-items: center;
-      box-shadow: 0 20px 60px rgba(86, 216, 255, 0.15);
-    }
-
-    .brand-icon span {
-      font-size: 24px;
-      color: #fff;
-      font-weight: 700;
-    }
-
-    .brand-title {
-      display: grid;
-      gap: 6px;
-    }
-
-    .brand-title h1 {
-      margin: 0;
-      font-size: clamp(24px, 2vw, 34px);
-      letter-spacing: -0.04em;
-      background: linear-gradient(135deg, #fff, #56d8ff);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .brand-subtitle {
-      margin: 0;
-      color: var(--muted);
-      font-size: 14px;
-      max-width: 560px;
-      line-height: 1.6;
-    }
-
     .status-summary {
       display: flex;
       gap: 12px;
@@ -134,43 +74,6 @@
     .pill strong {
       color: var(--accent);
       font-weight: 600;
-    }
-
-    .logout-btn {
-      padding: 8px 16px;
-      border-radius: 10px;
-      border: 1px solid rgba(255,107,127,.3);
-      background: rgba(255,107,127,.1);
-      color: #ff6b7f;
-      font-family: 'Inter', sans-serif;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all .2s ease;
-    }
-
-    .logout-btn:hover {
-      background: rgba(255,107,127,.2);
-      border-color: rgba(255,107,127,.5);
-    }
-
-    .nav-btn {
-      padding: 6px 14px;
-      border-radius: 10px;
-      border: 1px solid rgba(86,216,255,.3);
-      background: rgba(86,216,255,.1);
-      color: var(--accent);
-      font-family: 'Inter', sans-serif;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all .2s ease;
-      width: fit-content;
-    }
-
-    .nav-btn:hover {
-      background: rgba(86,216,255,.2);
-      border-color: rgba(86,216,255,.5);
     }
 
     .card {
@@ -731,12 +634,10 @@
   <div class="page">
     <div class="page-header">
       <div class="brand">
-        <div class="brand-icon">
-          <span style="font-size: 32px;">🧠</span>
-        </div>
-        <div class="brand-title">
+        <img src="/assets/logo.png" class="brand-logo" alt="NeuroSense Logo" />
+        <div class="brand-text">
           <h1>NeuroSense EEG Control Center</h1>
-          <p class="brand-subtitle">A clean, modern view for EEG waveform monitoring, band power analysis, and emotion inference.</p>
+          <p>A clean, modern view for EEG waveform monitoring, band power analysis, and emotion inference.</p>
         </div>
       </div>
       <div class="status-summary">
