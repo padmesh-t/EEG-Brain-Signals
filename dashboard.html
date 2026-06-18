@@ -704,8 +704,14 @@
       box-shadow: 0 8px 32px rgba(86,216,255,.3);
       z-index: 50;
       transition: all .2s ease;
-      font-size: 24px;
-      color: #fff;
+      overflow: hidden;
+    }
+
+    .assistant-fab img {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      object-fit: contain;
     }
 
     .assistant-fab:hover {
@@ -1170,7 +1176,9 @@
   </div>
 
   <!-- Voice Assistant Widget -->
-  <button class="assistant-fab" id="assistant-fab" onclick="toggleAssistant()" aria-label="Open voice assistant">&#127908;</button>
+  <button class="assistant-fab" id="assistant-fab" onclick="toggleAssistant()" aria-label="Open voice assistant">
+    <img src="/assets/logo.png" alt="Assistant" onerror="this.style.display='none';this.parentElement.textContent='🤖';" />
+  </button>
   <div class="assistant-panel" id="assistant-panel">
     <div class="assistant-header">
       <span class="assistant-header-title">NeuroSense Assistant</span>
@@ -1842,7 +1850,7 @@
 
     function startVoiceInput() {
       if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
-        alert('Speech recognition not supported. Use Chrome or Edge.');
+        alert('Speech recognition is not supported in this browser. Please use Chrome or Edge.');
         return;
       }
 
@@ -1863,6 +1871,7 @@
       recognition.onstart = () => {
         isListening = true;
         micBtn.classList.add('mic-active');
+        micBtn.title = 'Listening... click to stop';
       };
 
       recognition.onresult = (event) => {
@@ -1874,11 +1883,28 @@
       recognition.onend = () => {
         isListening = false;
         micBtn.classList.remove('mic-active');
+        micBtn.title = 'Voice input';
       };
 
-      recognition.onerror = () => {
+      recognition.onerror = (event) => {
         isListening = false;
         micBtn.classList.remove('mic-active');
+        micBtn.title = 'Voice input';
+        const msg = document.getElementById('assistant-input');
+        if (event.error === 'not-allowed') {
+          msg.value = '';
+          msg.placeholder = 'Microphone access denied. Check browser permissions.';
+        } else if (event.error === 'no-speech') {
+          msg.value = '';
+          msg.placeholder = 'No speech detected. Try again.';
+        } else if (event.error === 'network') {
+          msg.value = '';
+          msg.placeholder = 'Network error. Check your connection.';
+        } else {
+          msg.value = '';
+          msg.placeholder = 'Voice error: ' + event.error;
+        }
+        setTimeout(() => { msg.placeholder = 'Type a message...'; }, 4000);
       };
 
       recognition.start();

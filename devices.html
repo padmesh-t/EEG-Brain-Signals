@@ -157,13 +157,16 @@
 </head>
 <body>
   <!-- Register Device Modal -->
-  <div class="modal-overlay hidden" id="register-modal">
+  <div class="modal-overlay hidden" id="register-modal" onclick="if(event.target===this)closeRegisterModal()">
     <div class="modal-box">
       <h2>Register New Device</h2>
       <p class="subtitle">Enter the device ID printed on your NeuroSense product.</p>
       <input type="text" id="reg-device-id" class="mono" placeholder="Device ID (e.g. NS-A1B2C3)" maxlength="50" autocomplete="off" />
       <input type="text" id="reg-device-name" placeholder="Name your device (optional)" maxlength="100" autocomplete="off" />
-      <button class="modal-btn" id="reg-submit-btn" onclick="submitRegistration()">Register Device</button>
+      <div class="modal-actions">
+        <button class="modal-cancel" onclick="closeRegisterModal()">Cancel</button>
+        <button class="modal-btn modal-save" id="reg-submit-btn" onclick="submitRegistration()">Register Device</button>
+      </div>
       <div class="modal-error" id="reg-error"></div>
     </div>
   </div>
@@ -342,6 +345,10 @@
       document.getElementById('reg-error').textContent = '';
       document.getElementById('register-modal').classList.remove('hidden');
       document.getElementById('reg-device-id').focus();
+    }
+
+    function closeRegisterModal() {
+      document.getElementById('register-modal').classList.add('hidden');
     }
 
     async function submitRegistration() {
