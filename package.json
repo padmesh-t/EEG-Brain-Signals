@@ -1,0 +1,17 @@
+{
+  "name": "neurosense-eeg",
+  "version": "2.0.0",
+  "private": true,
+  "description": "NeuroSense EEG Brain-Computer Interface (React + Node.js + Python ML Bridge)",
+  "scripts": {
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "dev": "concurrently -n SERVER,CLIENT -c cyan,magenta \"npm run dev:server\" \"npm run dev:client\"",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server start"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
